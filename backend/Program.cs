@@ -1,10 +1,11 @@
 using AttendanceApp.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
-
 builder.Services.AddControllers();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
@@ -14,6 +15,34 @@ var connectionString = builder.Configuration.GetConnectionString("AttendanceDb")
 
 builder.Services.AddDbContext<AttendanceDbContext>(options =>
     options.UseSqlServer(connectionString));
+
+var signingKey = builder.Configuration["Jwt:SigningKey"]
+    ?? throw new InvalidOperationException("Thiếu cấu hình Jwt:SigningKey.");
+
+var jwtValidation = new TokenValidationParameters
+{
+    IssuerSigningKey = new SymmetricSecurityKey(Convert.FromBase64String(signingKey)),
+    ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+    ValidIssuer = "AttendanceApp",
+    ValidAudience = "AttendanceApp.Api",
+    ValidateIssuerSigningKey = true,
+    ValidateIssuer = true,
+    ValidateAudience = true,
+    ValidateLifetime = true,
+    ClockSkew = TimeSpan.FromSeconds(30),
+    NameClaimType = "preferred_username",
+    RoleClaimType = "role"
+};
+
+builder.Services.AddSingleton(jwtValidation);
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters = jwtValidation;
+    });
+
+builder.Services.AddAuthorization();
 
 var app = builder.Build();
 
@@ -46,6 +75,8 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+app.UseAuthentication();
 
 app.UseAuthorization();
 
