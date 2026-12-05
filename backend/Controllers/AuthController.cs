@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace AttendanceApp.Controllers;
 
@@ -61,28 +63,19 @@ public sealed class AuthController(
             return Unauthorized();
         }
 
-        var now = DateTime.UtcNow;
-        var expires = now.AddMinutes(15);
+        var refreshToken = NewRefreshToken();
+        var refreshHash = HashRefreshToken(refreshToken);
 
-        var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
-        {
-            Issuer = jwt.ValidIssuer,
-            Audience = jwt.ValidAudience,
-            IssuedAt = now,
-            NotBefore = now,
-            Expires = expires,
-            SigningCredentials = new SigningCredentials(
-                jwt.IssuerSigningKey, SecurityAlgorithms.HmacSha256),
-            Subject = new ClaimsIdentity(
-            [
-                new Claim("sub", employee.Id.ToString(CultureInfo.InvariantCulture)),
-                new Claim("preferred_username", employee.Username),
-                new Claim("role", employee.RoleCode),
-                new Claim("jti", Guid.NewGuid().ToString("N"))
-            ])
-        });
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO dbo.refresh_tokens
+                (employee_id, token_hash, expires_date, created_user, updated_user)
+            VALUES
+                ({employee.Id}, {refreshHash}, DATEADD(day, 7, SYSUTCDATETIME()),
+                {employee.Id}, {employee.Id})
+            """, ct);
 
-        return Ok(new { accessToken = token, expiresIn = 900 });
+        return Ok(CreateTokenPair(
+            employee.Id, employee.Username, employee.RoleCode, refreshToken));
     }
 
     [HttpGet("me")]
@@ -93,9 +86,135 @@ public sealed class AuthController(
         username = User.Identity?.Name,
         role = User.FindFirst("role")?.Value
     });
+
+    [HttpPost("refresh")]
+[AllowAnonymous]
+public async Task<IActionResult> Refresh(RefreshRequest request, CancellationToken ct)
+{
+    if (request.RefreshToken is not { Length: 64 } oldToken)
+    {
+        return Unauthorized();
+    }
+
+    var oldHash = HashRefreshToken(oldToken);
+
+    var session = await db.Database.SqlQuery<RefreshSession>($"""
+        SELECT t.id AS SessionId, e.id AS EmployeeId,
+               e.username AS Username, r.role_code AS RoleCode
+        FROM dbo.refresh_tokens AS t
+        JOIN dbo.employees AS e ON e.id = t.employee_id
+        JOIN dbo.roles AS r ON r.id = e.role_id
+        WHERE t.token_hash = {oldHash}
+          AND t.revoked_date IS NULL
+          AND t.expires_date > SYSUTCDATETIME()
+          AND t.deleted = 0
+          AND e.deleted = 0
+          AND e.is_locked = 0
+          AND r.deleted = 0
+        """).SingleOrDefaultAsync(ct);
+
+    if (session is null)
+    {
+        return Unauthorized();
+    }
+
+    var newToken = NewRefreshToken();
+    var newHash = HashRefreshToken(newToken);
+    var tokens = CreateTokenPair(
+        session.EmployeeId, session.Username, session.RoleCode, newToken);
+
+    var updated = await db.Database.ExecuteSqlAsync($"""
+        UPDATE dbo.refresh_tokens
+        SET token_hash = {newHash},
+            updated_date = SYSUTCDATETIME(),
+            updated_user = employee_id
+        WHERE id = {session.SessionId}
+          AND token_hash = {oldHash}
+          AND revoked_date IS NULL
+          AND expires_date > SYSUTCDATETIME()
+          AND deleted = 0
+        """, ct);
+
+    if (updated != 1)
+    {
+        return Unauthorized();
+    }
+
+    return Ok(tokens);
+}
+
+[HttpPost("logout")]
+[AllowAnonymous]
+public async Task<IActionResult> Logout(RefreshRequest request, CancellationToken ct)
+{
+    if (request.RefreshToken is not { Length: 64 } refreshToken)
+    {
+        return BadRequest();
+    }
+
+    var hash = HashRefreshToken(refreshToken);
+
+    await db.Database.ExecuteSqlAsync($"""
+        UPDATE dbo.refresh_tokens
+        SET revoked_date = SYSUTCDATETIME(),
+            updated_date = SYSUTCDATETIME(),
+            updated_user = employee_id
+        WHERE token_hash = {hash}
+          AND revoked_date IS NULL
+          AND deleted = 0
+        """, ct);
+
+    return NoContent();
+}
+
+private static string NewRefreshToken() =>
+    Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+
+private static string HashRefreshToken(string token) =>
+    Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+
+private AuthTokens CreateTokenPair(
+    long employeeId, string username, string roleCode, string refreshToken)
+{
+    const int expiresIn = 900;
+    var now = DateTime.UtcNow;
+
+    var accessToken = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+    {
+        Issuer = jwt.ValidIssuer,
+        Audience = jwt.ValidAudience,
+        IssuedAt = now,
+        NotBefore = now,
+        Expires = now.AddSeconds(expiresIn),
+        SigningCredentials = new SigningCredentials(
+            jwt.IssuerSigningKey, SecurityAlgorithms.HmacSha256),
+        Subject = new ClaimsIdentity(
+        [
+            new Claim("sub", employeeId.ToString(CultureInfo.InvariantCulture)),
+            new Claim("preferred_username", username),
+            new Claim("role", roleCode),
+            new Claim("jti", Guid.NewGuid().ToString("N"))
+        ])
+    });
+
+    return new AuthTokens(accessToken, refreshToken, expiresIn);
+    }
 }
 
 public sealed record LoginRequest(string? Username, string? Password);
 
 public sealed record LoginEmployee(
     long Id, string Username, string PasswordHash, string RoleCode);
+
+public sealed record RefreshRequest(string? RefreshToken);
+
+public sealed record RefreshSession(
+    long SessionId,
+    long EmployeeId,
+    string Username,
+    string RoleCode);
+
+public sealed record AuthTokens(
+    string AccessToken,
+    string RefreshToken,
+    int ExpiresIn);
