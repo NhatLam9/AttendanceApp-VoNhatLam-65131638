@@ -1,0 +1,39 @@
+body {
+  margin: 0;
+  background: #edf4f0;
+  color: #173730;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+.portal-shell { min-height: 100vh; min-height: 100dvh; }
+
+.portal-header {
+  padding: 20px clamp(20px, 5vw, 64px);
+  border-bottom: 1px solid #d9e6e0;
+  background: #f7fbf9;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.portal-content {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  padding: clamp(38px, 10vh, 104px) 16px 48px;
+}
+
+.portal-card {
+  width: min(100%, 456px);
+  border-color: #dce9e3;
+  box-shadow: 0 16px 40px #193d3010;
+}
+
+.portal-card .ant-card-body { padding: clamp(22px, 6vw, 36px); }
+.portal-card h1.ant-typography {
+  margin: 0 0 26px;
+  color: #173730;
+  font-size: clamp(24px, 5vw, 30px);
+  letter-spacing: -0.035em;
+}
+
+.portal-alert, .account-details { margin-bottom: 20px; }
