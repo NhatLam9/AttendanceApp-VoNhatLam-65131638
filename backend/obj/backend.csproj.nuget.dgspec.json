@@ -53,6 +53,14 @@
           "framework": "net11.0",
           "targetAlias": "net11.0",
           "dependencies": {
+            "ClosedXML": {
+              "target": "Package",
+              "version": "[0.105.1, )"
+            },
+            "FirebaseAdmin": {
+              "target": "Package",
+              "version": "[3.7.1, )"
+            },
             "Microsoft.AspNetCore.Authentication.JwtBearer": {
               "target": "Package",
               "version": "[11.0.0, )"
@@ -64,6 +72,10 @@
             "Microsoft.EntityFrameworkCore.SqlServer": {
               "target": "Package",
               "version": "[11.0.0, )"
+            },
+            "QuestPDF": {
+              "target": "Package",
+              "version": "[2026.9.2, )"
             }
           },
           "imports": [
