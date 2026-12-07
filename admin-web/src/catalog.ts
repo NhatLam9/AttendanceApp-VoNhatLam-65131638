@@ -1,0 +1,51 @@
+import { ApiError, request } from './api'
+
+export const employeeCatalogs = {
+  departments: { label: 'Phòng ban', noun: 'phòng ban' },
+  positions: { label: 'Chức vụ', noun: 'chức vụ' },
+  'request-types': { label: 'Loại đơn', noun: 'loại đơn' },
+} as const
+
+export type CatalogKind = keyof typeof employeeCatalogs
+
+export type CatalogInput = { code: string; name: string; deductLeave?: boolean }
+export type CatalogEntry = CatalogInput & { id: number; employeeCount?: number; requestCount?: number }
+export type CatalogQuery = { page: number; pageSize: number; keyword: string }
+export type CatalogResult = { items: CatalogEntry[]; page: number; pageSize: number; total: number }
+
+export async function getCatalog(kind: CatalogKind, token: string, query: CatalogQuery, signal: AbortSignal): Promise<CatalogResult> {
+  const params = new URLSearchParams({
+    page: String(query.page),
+    pageSize: String(query.pageSize),
+    keyword: query.keyword,
+  })
+  const response = await request(`${kind}?${params}`, { headers: { Authorization: `Bearer ${token}` }, signal })
+  return response.json()
+}
+
+export async function saveCatalogEntry(kind: CatalogKind, token: string, input: CatalogInput, id?: number) {
+  await request(id === undefined ? kind : `${kind}/${id}`, {
+    method: id === undefined ? 'POST' : 'PUT',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+}
+
+export async function removeCatalogEntry(kind: CatalogKind, token: string, id: number) {
+  await request(`${kind}/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
+}
+
+export async function catalogError(kind: CatalogKind, error: unknown, fallback: string) {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return 'Phiên đã hết hạn. Vui lòng đăng nhập lại.'
+    if (error.status === 403) return `Bạn không có quyền quản lý ${employeeCatalogs[kind].noun}.`
+    if (error.status === 404) return `${employeeCatalogs[kind].label} không còn trong danh sách.`
+    if (error.status === 400 || error.status === 409) {
+      const problem: { detail?: string; errors?: Record<string, string[]> } | null =
+        await error.response.json().catch(() => null)
+      if (problem?.detail) return problem.detail
+      if (problem?.errors) return Object.values(problem.errors).flat().join(' ')
+    }
+  }
+  return fallback
+}

@@ -52,7 +52,7 @@ body {
 }
 
 .employees-heading,
-.departments-heading {
+.catalog-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -62,7 +62,7 @@ body {
 }
 
 .employees-heading h1.ant-typography,
-.departments-heading h1.ant-typography {
+.catalog-heading h1.ant-typography {
   margin: 0;
   color: #173730;
   font-size: clamp(24px, 4vw, 32px);
@@ -101,7 +101,7 @@ body {
   column-gap: 16px;
 }
 
-.department-search {
+.catalog-search {
   display: grid;
   gap: 6px;
   max-width: 360px;
@@ -109,3 +109,5 @@ body {
   color: #173730;
   font-weight: 600;
 }
+
+.catalog-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
