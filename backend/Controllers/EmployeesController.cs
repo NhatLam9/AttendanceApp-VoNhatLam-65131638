@@ -1,7 +1,10 @@
 using System.ComponentModel.DataAnnotations;
+using System.Data;
 using AttendanceApp.Data;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace AttendanceApp.Controllers;
@@ -9,12 +12,12 @@ namespace AttendanceApp.Controllers;
 [ApiController]
 [Route("api/employees")]
 [Authorize(Roles = "ADMIN")]
-public sealed class EmployeesController(AttendanceDbContext db) : ControllerBase
+public sealed partial class EmployeesController(AttendanceDbContext db) : ControllerBase
 {
     [HttpGet("filters")]
     public async Task<EmployeeFilterOptions> Filters(CancellationToken ct)
     {
-        var departments = await db.Database.SqlQueryRaw<DepartmentOption>("""
+        var departments = await db.Database.SqlQueryRaw<EmployeeReferenceOption>("""
             SELECT id AS Id, department_name AS Name
             FROM dbo.departments
             WHERE deleted = 0
@@ -28,7 +31,64 @@ public sealed class EmployeesController(AttendanceDbContext db) : ControllerBase
             ORDER BY role_name, id
             """).ToListAsync(ct);
 
-        return new EmployeeFilterOptions(departments, roles);
+        var positions = await db.Database.SqlQueryRaw<EmployeeReferenceOption>("""
+            SELECT id AS Id, position_name AS Name
+            FROM dbo.positions
+            WHERE deleted = 0
+            ORDER BY position_name, id
+            """).ToListAsync(ct);
+
+        return new EmployeeFilterOptions(departments, roles, positions);
+    }
+
+    [HttpPost]
+    [ProducesResponseType(typeof(EmployeeCreated), StatusCodes.Status201Created)]
+    public async Task<ActionResult<EmployeeCreated>> Create(CreateEmployeeRequest request, CancellationToken ct)
+    {
+        if (!long.TryParse(User.FindFirst("sub")?.Value, out var actorId) || actorId <= 0)
+        {
+            return Forbid();
+        }
+
+        var employeeCode = request.EmployeeCode.Trim();
+        var username = request.Username.Trim();
+        var fullName = request.FullName.Trim();
+        var email = OptionalText(request.Email);
+        var phone = OptionalText(request.Phone);
+        var passwordHash = new PasswordHasher<string>().HashPassword(username, request.Password);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        if (!await IsActiveAdmin(actorId, ct))
+        {
+            return Forbid();
+        }
+
+        await ValidateReferences(request, ct);
+        if (!ModelState.IsValid)
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        try
+        {
+            var ids = await db.Database.SqlQuery<long>($"""
+                INSERT INTO dbo.employees
+                    (employee_code, username, password_hash, full_name, email, phone,
+                     department_id, position_id, role_id, created_user, updated_user)
+                OUTPUT INSERTED.id AS [Value]
+                VALUES ({employeeCode}, {username}, {passwordHash}, {fullName}, {email}, {phone},
+                        {request.DepartmentId}, {request.PositionId}, {request.RoleId}, {actorId}, {actorId})
+                """).ToListAsync(ct);
+
+            var created = new EmployeeCreated(ids.Single(), employeeCode);
+            await transaction.CommitAsync(ct);
+            return StatusCode(StatusCodes.Status201Created, created);
+        }
+        catch (SqlException error) when (error.Number is 2601 or 2627)
+        {
+            return Problem(statusCode: StatusCodes.Status409Conflict,
+                detail: "Mã nhân viên hoặc tên đăng nhập đã tồn tại.");
+        }
     }
 
     [HttpGet]
@@ -138,8 +198,9 @@ public sealed record EmployeeListPage(
     int PageSize,
     int Total);
 
-public sealed record DepartmentOption(long Id, string Name);
+public sealed record EmployeeReferenceOption(long Id, string Name);
 
 public sealed record EmployeeFilterOptions(
-    IReadOnlyList<DepartmentOption> Departments,
-    IReadOnlyList<RoleSummary> Roles);
+    IReadOnlyList<EmployeeReferenceOption> Departments,
+    IReadOnlyList<RoleSummary> Roles,
+    IReadOnlyList<EmployeeReferenceOption> Positions);

@@ -5,6 +5,7 @@ import { getProfile, login, logout, refresh } from './auth'
 import type { Credentials, Profile, Tokens } from './auth'
 
 const EmployeesPage = lazy(() => import('./EmployeesPage'))
+const DepartmentsPage = lazy(() => import('./DepartmentsPage'))
 
 const roles = new Map([
   ['ADMIN', 'Quản trị hệ thống'],
@@ -20,7 +21,7 @@ function createSession(profile: Profile, tokens: Tokens, issuedAt = Date.now()):
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
-  const [section, setSection] = useState<'account' | 'employees'>('account')
+  const [section, setSection] = useState<'account' | 'employees' | 'departments'>('account')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const signingOut = useRef(false)
@@ -75,9 +76,17 @@ export default function App() {
       setSession(createSession(profile, tokens, issuedAt))
     } catch (e) {
       if (tokens) await logout(tokens.refreshToken).catch(() => undefined)
-      setError(e instanceof ApiError && e.status === 401 && !tokens
-        ? 'Tên đăng nhập hoặc mật khẩu không đúng.'
-        : 'Không thể đăng nhập. Vui lòng kiểm tra kết nối và thử lại.')
+      const loginStatus = !tokens && e instanceof ApiError ? e.status : undefined
+      switch (loginStatus) {
+        case 401:
+          setError('Tên đăng nhập hoặc mật khẩu không đúng.')
+          break
+        case 423:
+          setError('Tài khoản đang bị khóa. Vui lòng liên hệ quản trị viên.')
+          break
+        default:
+          setError('Không thể đăng nhập. Vui lòng kiểm tra kết nối và thử lại.')
+      }
     } finally {
       setBusy(false)
     }
@@ -106,28 +115,32 @@ export default function App() {
     }
   }
 
-  const canViewEmployees = session?.profile.role.toUpperCase() === 'ADMIN'
-  const showEmployees = canViewEmployees && section === 'employees' && session !== null
+  const canManage = session?.profile.role.toUpperCase() === 'ADMIN'
 
   return (
     <main className="portal-shell">
       <header className="portal-header">
         <span>Quản lý chấm công</span>
-        {canViewEmployees && (
+        {canManage && (
           <nav className="portal-nav" aria-label="Điều hướng quản trị">
-            <Button type={showEmployees ? 'text' : 'primary'} aria-current={showEmployees ? undefined : 'page'}
+            <Button type={section === 'account' ? 'primary' : 'text'} aria-current={section === 'account' ? 'page' : undefined}
               disabled={busy} onClick={() => setSection('account')}>Tài khoản</Button>
-            <Button type={showEmployees ? 'primary' : 'text'} aria-current={showEmployees ? 'page' : undefined}
+            <Button type={section === 'employees' ? 'primary' : 'text'} aria-current={section === 'employees' ? 'page' : undefined}
               disabled={busy} onClick={() => setSection('employees')}>Nhân sự</Button>
+            <Button type={section === 'departments' ? 'primary' : 'text'} aria-current={section === 'departments' ? 'page' : undefined}
+              disabled={busy} onClick={() => setSection('departments')}>Danh mục</Button>
           </nav>
         )}
         {session && <Button className="portal-sign-out" loading={busy} onClick={handleLogout}>Đăng xuất</Button>}
       </header>
-      {showEmployees ? (
+      {session && canManage && section !== 'account' ? (
         <section className="employees-content" aria-labelledby="screen-title">
           {error && <Alert className="portal-alert" type="error" title={error} showIcon role="alert" />}
-          <Suspense fallback={<p role="status">Đang tải trang Nhân sự…</p>}>
-            <EmployeesPage accessToken={session.tokens.accessToken} />
+          <Suspense fallback={<p role="status">Đang tải trang…</p>}>
+            {section === 'departments'
+              ? <DepartmentsPage accessToken={session.tokens.accessToken} />
+              : <EmployeesPage accessToken={session.tokens.accessToken} currentEmployeeId={session.profile.employeeId}
+                  onSessionRevoked={() => { setSession(null); setSection('account') }} />}
           </Suspense>
         </section>
       ) : (

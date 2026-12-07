@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react'
-import { Alert, Button, Card, Input, Select, Table, Tag, Typography } from 'antd'
+import { Alert, Button, Card, Dropdown, Input, Select, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType, TableProps } from 'antd'
 import { ApiError } from './api'
-import { getEmployeeFilters, getEmployees } from './employees'
-import type { Employee, EmployeeFilters, EmployeePage, EmployeeQuery, EmployeeSort } from './employees'
+import EmployeeActionModal from './EmployeeActionModal'
+import type { EmployeeAction } from './EmployeeActionModal'
+import EmployeeProfileModal from './EmployeeProfileModal'
+import { employeeActionError, getEmployee, getEmployeeFilters, getEmployees } from './employees'
+import type { Employee, EmployeeDetails, EmployeeFilters, EmployeePage, EmployeeQuery, EmployeeSort } from './employees'
 
 const defaultQuery: EmployeeQuery = {
   page: 1,
@@ -30,10 +33,26 @@ function sortField(key: unknown): EmployeeSort {
   return key === 'fullName' || key === 'departmentName' ? key : 'employeeCode'
 }
 
-export default function EmployeesPage({ accessToken }: { accessToken: string }) {
+type Props = { accessToken: string; currentEmployeeId: string; onSessionRevoked: () => void }
+
+const actionSuccess = {
+  lock: 'Đã khóa tài khoản',
+  unlock: 'Đã mở khóa tài khoản',
+  password: 'Đã đặt lại mật khẩu cho',
+  remove: 'Đã xóa nhân viên',
+}
+
+export default function EmployeesPage({ accessToken, currentEmployeeId, onSessionRevoked }: Props) {
   const [searchText, setSearchText] = useState('')
   const [query, setQuery] = useState<EmployeeQuery>(defaultQuery)
   const [reload, setReload] = useState(0)
+  const [creating, setCreating] = useState(false)
+  const [success, setSuccess] = useState('')
+  const [editing, setEditing] = useState<EmployeeDetails>()
+  const [loadingDetails, setLoadingDetails] = useState(false)
+  const [detailsError, setDetailsError] = useState('')
+  const [selection, setSelection] = useState<{ id: number; query: EmployeeQuery }>()
+  const [pendingAction, setPendingAction] = useState<{ employee: Employee; action: EmployeeAction }>()
   const [list, setList] = useState<{
     query: EmployeeQuery; token: string; reload: number; page?: EmployeePage; error?: string
   }>()
@@ -46,6 +65,11 @@ export default function EmployeesPage({ accessToken }: { accessToken: string }) 
   const filterError = options?.token === accessToken && options.reload === reload ? options.error : undefined
   const result = list?.page
   const filters = options?.filters
+  const selected = selection?.query === query
+    ? result?.items.find(({ id }) => id === selection.id)
+    : undefined
+  const ownAccount = selected !== undefined && String(selected.id) === currentEmployeeId
+  const lockAction = selected?.isLocked ? 'unlock' : 'lock'
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -95,6 +119,53 @@ export default function EmployeesPage({ accessToken }: { accessToken: string }) 
       roleCode: undefined, isLocked: undefined }))
   }
 
+  function handleCreated(employeeCode: string) {
+    setCreating(false)
+    setSuccess(`Đã thêm nhân viên ${employeeCode}.`)
+    setSearchText(employeeCode)
+    setQuery((current) => ({
+      ...defaultQuery,
+      pageSize: current.pageSize,
+      sortBy: current.sortBy,
+      sortDirection: current.sortDirection,
+      keyword: employeeCode,
+    }))
+  }
+
+  async function startEdit(employee: Employee) {
+    setLoadingDetails(true)
+    setDetailsError('')
+    try {
+      setEditing(await getEmployee(accessToken, employee.id))
+    } catch (error) {
+      setDetailsError(await employeeActionError(error, 'Không tải được hồ sơ nhân viên.'))
+    } finally {
+      setLoadingDetails(false)
+    }
+  }
+
+  function handleEdited(employeeCode: string) {
+    setEditing(undefined)
+    setSuccess(`Đã cập nhật hồ sơ ${employeeCode}.`)
+    setReload((value) => value + 1)
+  }
+
+  function handleActionSaved(employee: Employee, action: EmployeeAction) {
+    setPendingAction(undefined)
+    if (action === 'password' && String(employee.id) === currentEmployeeId) {
+      onSessionRevoked()
+      return
+    }
+    setSuccess(`${actionSuccess[action]} ${employee.employeeCode}.`)
+    if (action === 'remove') {
+      setSelection(undefined)
+      if (query.page > 1 && result?.items.length === 1) {
+        setQuery((current) => ({ ...current, page: current.page - 1 }))
+      }
+    }
+    setReload((value) => value + 1)
+  }
+
   const handleTableChange: NonNullable<TableProps<Employee>['onChange']> = (pagination, _filters, sorter, extra) => {
     if (extra.action === 'sort' && !Array.isArray(sorter)) {
       changeFilters({
@@ -132,7 +203,55 @@ export default function EmployeesPage({ accessToken }: { accessToken: string }) 
 
   return (
     <Card className="employees-card">
-      <Typography.Title id="screen-title" level={1}>Nhân sự</Typography.Title>
+      <div className="employees-heading">
+        <Typography.Title id="screen-title" level={1}>Nhân sự</Typography.Title>
+        <div className="employee-toolbar">
+          <Typography.Text type="secondary" aria-live="polite">
+            {selected ? `${selected.employeeCode} · ${selected.fullName}` : 'Chọn một nhân viên để thao tác'}
+          </Typography.Text>
+          <Dropdown trigger={['click']} disabled={!selected || loading || loadingDetails} menu={{
+            items: [
+              { key: 'edit', label: 'Sửa hồ sơ', disabled: !filters },
+              { key: lockAction, label: selected?.isLocked ? 'Mở khóa tài khoản' : 'Khóa tài khoản', disabled: ownAccount },
+              { key: 'password', label: 'Đặt lại mật khẩu' },
+              { key: 'remove', label: 'Xóa nhân viên', danger: true, disabled: ownAccount },
+            ],
+            onClick: ({ key }) => {
+              if (!selected || loading || loadingDetails) return
+              setDetailsError('')
+              if (key === 'edit') void startEdit(selected)
+              else if (key === 'lock' || key === 'unlock' || key === 'password' || key === 'remove') {
+                setPendingAction({ employee: selected, action: key })
+              }
+            },
+          }}>
+            <Button disabled={!selected || loading || loadingDetails} aria-haspopup="menu">Thao tác</Button>
+          </Dropdown>
+          <Button type="primary" disabled={!filters?.roles.length} onClick={() => setCreating(true)}>
+            Thêm nhân viên
+          </Button>
+        </div>
+      </div>
+      {success && (
+        <Alert className="portal-alert" type="success" showIcon closable title={success} onClose={() => setSuccess('')} />
+      )}
+      {creating && filters && (
+        <EmployeeProfileModal accessToken={accessToken} filters={filters}
+          onCancel={() => setCreating(false)} onSaved={handleCreated} />
+      )}
+      {editing && filters && (
+        <EmployeeProfileModal accessToken={accessToken} filters={filters} employee={editing}
+          ownAccount={String(editing.id) === currentEmployeeId}
+          onCancel={() => setEditing(undefined)} onSaved={handleEdited} />
+      )}
+      {pendingAction && (
+        <EmployeeActionModal accessToken={accessToken} employee={pendingAction.employee} action={pendingAction.action}
+          onCancel={() => setPendingAction(undefined)}
+          onSaved={() => handleActionSaved(pendingAction.employee, pendingAction.action)} />
+      )}
+      {detailsError && (
+        <Alert className="portal-alert" type="error" showIcon title={detailsError} />
+      )}
       <div className="employee-filters">
         <label className="employee-search">
           Tìm nhân viên
@@ -165,7 +284,16 @@ export default function EmployeesPage({ accessToken }: { accessToken: string }) 
           action={<Button size="small" onClick={() => setReload((value) => value + 1)}>Thử lại</Button>} />
       )}
       <Table<Employee> rowKey="id" columns={columns} dataSource={result?.items ?? []}
-        loading={loading} onChange={handleTableChange} scroll={{ x: 1105 }}
+        loading={loading || loadingDetails} onChange={handleTableChange} scroll={{ x: 1150 }}
+        rowSelection={{
+          type: 'radio',
+          selectedRowKeys: selected ? [selected.id] : [],
+          getCheckboxProps: (employee) => ({
+            disabled: loading || loadingDetails,
+            'aria-label': `Chọn ${employee.employeeCode} · ${employee.fullName}`,
+          }),
+          onSelect: (employee) => setSelection({ id: employee.id, query }),
+        }}
         sortDirections={['ascend', 'descend', 'ascend']}
         locale={{ emptyText: listError ? 'Chưa tải được dữ liệu' : loading ? 'Đang tải…' : 'Không tìm thấy nhân viên' }}
         pagination={{

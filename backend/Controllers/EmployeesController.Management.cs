@@ -1,0 +1,208 @@
+using System.Data;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+
+namespace AttendanceApp.Controllers;
+
+public sealed partial class EmployeesController
+{
+    [HttpGet("{id:long}")]
+    public async Task<ActionResult<ManagedEmployee>> Get(long id, CancellationToken ct)
+    {
+        var employee = await FindEmployee(id, ct);
+        return employee is null ? NotFound() : employee;
+    }
+
+    [HttpPut("{id:long}")]
+    public Task<IActionResult> Update(long id, EmployeeProfileRequest request, CancellationToken ct) =>
+        Manage(id, async (employee, actorId) =>
+        {
+            if (id == actorId && request.RoleId != employee.RoleId)
+            {
+                return AccountConflict("Bạn không thể thay đổi vai trò của chính mình.");
+            }
+
+            await ValidateReferences(request, ct);
+            if (!ModelState.IsValid)
+            {
+                return ValidationProblem(ModelState);
+            }
+
+            var fullName = request.FullName.Trim();
+            var email = OptionalText(request.Email);
+            var phone = OptionalText(request.Phone);
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE dbo.employees
+                SET full_name = {fullName}, email = {email}, phone = {phone},
+                    department_id = {request.DepartmentId}, position_id = {request.PositionId},
+                    role_id = {request.RoleId}, updated_user = {actorId}, updated_date = SYSUTCDATETIME()
+                WHERE id = {id} AND deleted = 0
+                """, ct);
+
+            if (request.RoleId != employee.RoleId)
+            {
+                await RevokeSessions(id, actorId, ct);
+            }
+
+            return NoContent();
+        }, ct);
+
+    [HttpPatch("{id:long}/lock")]
+    public Task<IActionResult> SetLock(long id, EmployeeLockRequest request, CancellationToken ct) =>
+        Manage(id, async (employee, actorId) =>
+        {
+            var locked = request.IsLocked.GetValueOrDefault();
+            if (locked && id == actorId)
+            {
+                return AccountConflict("Bạn không thể khóa tài khoản đang sử dụng.");
+            }
+
+            if (locked == employee.IsLocked)
+            {
+                return NoContent();
+            }
+
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE dbo.employees
+                SET is_locked = {locked}, updated_user = {actorId}, updated_date = SYSUTCDATETIME()
+                WHERE id = {id} AND deleted = 0
+                """, ct);
+
+            if (locked)
+            {
+                await RevokeSessions(id, actorId, ct);
+            }
+
+            return NoContent();
+        }, ct);
+
+    [HttpPut("{id:long}/password")]
+    public Task<IActionResult> ResetPassword(long id, EmployeePasswordRequest request, CancellationToken ct) =>
+        Manage(id, async (employee, actorId) =>
+        {
+            var hash = new PasswordHasher<string>().HashPassword(employee.Username, request.Password);
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE dbo.employees
+                SET password_hash = {hash}, updated_user = {actorId}, updated_date = SYSUTCDATETIME()
+                WHERE id = {id} AND deleted = 0
+                """, ct);
+            await RevokeSessions(id, actorId, ct);
+            return NoContent();
+        }, ct);
+
+    [HttpDelete("{id:long}")]
+    public Task<IActionResult> Remove(long id, CancellationToken ct) =>
+        Manage(id, async (_, actorId) =>
+        {
+            if (id == actorId)
+            {
+                return AccountConflict("Bạn không thể xóa tài khoản đang sử dụng.");
+            }
+
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE dbo.employees
+                SET deleted = 1, updated_user = {actorId}, updated_date = SYSUTCDATETIME()
+                WHERE id = {id} AND deleted = 0
+                """, ct);
+            await RevokeSessions(id, actorId, ct);
+            return NoContent();
+        }, ct);
+
+    private async Task<IActionResult> Manage(
+        long id, Func<ManagedEmployee, long, Task<IActionResult>> change, CancellationToken ct)
+    {
+        if (!long.TryParse(User.FindFirst("sub")?.Value, out var actorId) || actorId <= 0)
+        {
+            return Forbid();
+        }
+
+        try
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            if (!await IsActiveAdmin(actorId, ct))
+            {
+                return Forbid();
+            }
+
+            var employee = await FindEmployee(id, ct);
+            if (employee is null)
+            {
+                return NotFound();
+            }
+
+            var result = await change(employee, actorId);
+            if (result is NoContentResult)
+            {
+                await transaction.CommitAsync(ct);
+            }
+
+            return result;
+        }
+        catch (SqlException error) when (error.Number == 1205)
+        {
+            return AccountConflict("Hồ sơ đang được cập nhật. Vui lòng thử lại.");
+        }
+    }
+
+    private Task<ManagedEmployee?> FindEmployee(long id, CancellationToken ct) =>
+        db.Database.SqlQuery<ManagedEmployee>($"""
+            SELECT id AS Id, employee_code AS EmployeeCode, username AS Username, full_name AS FullName,
+                   email AS Email, phone AS Phone, department_id AS DepartmentId,
+                   position_id AS PositionId, role_id AS RoleId, is_locked AS IsLocked
+            FROM dbo.employees
+            WHERE id = {id} AND deleted = 0
+            """).SingleOrDefaultAsync(ct);
+
+    private Task<bool> IsActiveAdmin(long actorId, CancellationToken ct) =>
+        db.Database.SqlQuery<long>($"""
+            SELECT e.id AS [Value]
+            FROM dbo.employees AS e
+            JOIN dbo.roles AS r ON r.id = e.role_id
+            WHERE e.id = {actorId} AND e.deleted = 0 AND e.is_locked = 0
+              AND r.role_code = N'ADMIN' AND r.deleted = 0
+            """).AnyAsync(ct);
+
+    private async Task ValidateReferences(EmployeeProfileRequest request, CancellationToken ct)
+    {
+        if (!await db.Database.SqlQuery<long>($"""
+            SELECT id AS [Value] FROM dbo.roles WHERE id = {request.RoleId} AND deleted = 0
+            """).AnyAsync(ct))
+        {
+            ModelState.AddModelError(nameof(request.RoleId), "Vai trò không còn hiệu lực.");
+        }
+
+        if (request.DepartmentId is long departmentId &&
+            !await db.Database.SqlQuery<long>($"""
+                SELECT id AS [Value] FROM dbo.departments WHERE id = {departmentId} AND deleted = 0
+                """).AnyAsync(ct))
+        {
+            ModelState.AddModelError(nameof(request.DepartmentId), "Phòng ban không còn hiệu lực.");
+        }
+
+        if (request.PositionId is long positionId &&
+            !await db.Database.SqlQuery<long>($"""
+                SELECT id AS [Value] FROM dbo.positions WHERE id = {positionId} AND deleted = 0
+                """).AnyAsync(ct))
+        {
+            ModelState.AddModelError(nameof(request.PositionId), "Chức vụ không còn hiệu lực.");
+        }
+    }
+
+    private Task<int> RevokeSessions(long id, long actorId, CancellationToken ct) =>
+        db.Database.ExecuteSqlAsync($"""
+            UPDATE dbo.refresh_tokens
+            SET revoked_date = SYSUTCDATETIME(), updated_user = {actorId}, updated_date = SYSUTCDATETIME()
+            WHERE employee_id = {id} AND deleted = 0 AND revoked_date IS NULL
+            """, ct);
+
+    private ObjectResult AccountConflict(string detail) =>
+        Problem(statusCode: StatusCodes.Status409Conflict, detail: detail);
+
+    private static string? OptionalText(string? value) =>
+        value?.Trim() is { Length: > 0 } text ? text : null;
+}
+
+public sealed record ManagedEmployee(long Id, string EmployeeCode, string Username, string FullName,
+    string? Email, string? Phone, long? DepartmentId, long? PositionId, long RoleId, bool IsLocked);

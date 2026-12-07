@@ -42,6 +42,36 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     {
         options.MapInboundClaims = false;
         options.TokenValidationParameters = jwtValidation;
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var principal = context.Principal;
+                var role = principal?.FindFirst("role")?.Value;
+                if (!long.TryParse(principal?.FindFirst("sid")?.Value, out var sessionId) || sessionId <= 0 ||
+                    !long.TryParse(principal?.FindFirst("sub")?.Value, out var employeeId) || employeeId <= 0 ||
+                    string.IsNullOrEmpty(role))
+                {
+                    context.Fail("Invalid session claims");
+                    return;
+                }
+
+                var db = context.HttpContext.RequestServices.GetRequiredService<AttendanceDbContext>();
+                var active = await db.Database.SqlQuery<long>($"""
+                    SELECT t.id AS [Value]
+                    FROM dbo.refresh_tokens AS t
+                    JOIN dbo.employees AS e ON e.id = t.employee_id
+                    JOIN dbo.roles AS r ON r.id = e.role_id
+                    WHERE t.id = {sessionId} AND t.employee_id = {employeeId}
+                      AND t.deleted = 0 AND t.revoked_date IS NULL AND t.expires_date > SYSUTCDATETIME()
+                      AND e.deleted = 0 AND e.is_locked = 0 AND r.deleted = 0 AND r.role_code = {role}
+                    """).AnyAsync(context.HttpContext.RequestAborted);
+                if (!active)
+                {
+                    context.Fail("Session is no longer active");
+                }
+            }
+        };
     });
 
 builder.Services.AddAuthorization();

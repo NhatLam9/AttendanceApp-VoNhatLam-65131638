@@ -31,12 +31,12 @@ public sealed class AuthController(
 
         var employee = await db.Database.SqlQuery<LoginEmployee>($"""
             SELECT e.id AS Id, e.username AS Username,
-                   e.password_hash AS PasswordHash, r.role_code AS RoleCode
+                   e.password_hash AS PasswordHash, r.role_code AS RoleCode,
+                   e.is_locked AS IsLocked
             FROM dbo.employees AS e
             JOIN dbo.roles AS r ON r.id = e.role_id AND r.deleted = 0
             WHERE e.username = {username}
               AND e.deleted = 0
-              AND e.is_locked = 0
             """).SingleOrDefaultAsync(ct);
 
         if (employee is null ||
@@ -63,19 +63,34 @@ public sealed class AuthController(
             return Unauthorized();
         }
 
+        if (employee.IsLocked)
+        {
+            return Problem(statusCode: StatusCodes.Status423Locked,
+                title: "Tài khoản đang bị khóa.");
+        }
+
         var refreshToken = NewRefreshToken();
         var refreshHash = HashRefreshToken(refreshToken);
 
-        await db.Database.ExecuteSqlAsync($"""
+        var sessionIds = await db.Database.SqlQuery<long>($"""
             INSERT INTO dbo.refresh_tokens
                 (employee_id, token_hash, expires_date, created_user, updated_user)
-            VALUES
-                ({employee.Id}, {refreshHash}, DATEADD(day, 7, SYSUTCDATETIME()),
-                {employee.Id}, {employee.Id})
-            """, ct);
+            OUTPUT INSERTED.id AS [Value]
+            SELECT e.id, {refreshHash}, DATEADD(day, 7, SYSUTCDATETIME()), e.id, e.id
+            FROM dbo.employees AS e WITH (HOLDLOCK)
+            JOIN dbo.roles AS r WITH (HOLDLOCK) ON r.id = e.role_id
+            WHERE e.id = {employee.Id} AND e.deleted = 0 AND e.is_locked = 0
+              AND r.deleted = 0 AND r.role_code = {employee.RoleCode}
+              AND e.password_hash COLLATE Latin1_General_100_BIN2 = {employee.PasswordHash}
+            """).ToListAsync(ct);
+
+        if (sessionIds.Count == 0)
+        {
+            return Unauthorized();
+        }
 
         return Ok(CreateTokenPair(
-            employee.Id, employee.Username, employee.RoleCode, refreshToken));
+            employee.Id, employee.Username, employee.RoleCode, refreshToken, sessionIds.Single()));
     }
 
     [HttpGet("me")]
@@ -121,7 +136,7 @@ public async Task<IActionResult> Refresh(RefreshRequest request, CancellationTok
     var newToken = NewRefreshToken();
     var newHash = HashRefreshToken(newToken);
     var tokens = CreateTokenPair(
-        session.EmployeeId, session.Username, session.RoleCode, newToken);
+        session.EmployeeId, session.Username, session.RoleCode, newToken, session.SessionId);
 
     var updated = await db.Database.ExecuteSqlAsync($"""
         UPDATE dbo.refresh_tokens
@@ -174,7 +189,7 @@ private static string HashRefreshToken(string token) =>
     Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
 private AuthTokens CreateTokenPair(
-    long employeeId, string username, string roleCode, string refreshToken)
+    long employeeId, string username, string roleCode, string refreshToken, long sessionId)
 {
     const int expiresIn = 900;
     var now = DateTime.UtcNow;
@@ -191,6 +206,7 @@ private AuthTokens CreateTokenPair(
         Subject = new ClaimsIdentity(
         [
             new Claim("sub", employeeId.ToString(CultureInfo.InvariantCulture)),
+            new Claim("sid", sessionId.ToString(CultureInfo.InvariantCulture)),
             new Claim("preferred_username", username),
             new Claim("role", roleCode),
             new Claim("jti", Guid.NewGuid().ToString("N"))
@@ -204,7 +220,7 @@ private AuthTokens CreateTokenPair(
 public sealed record LoginRequest(string? Username, string? Password);
 
 public sealed record LoginEmployee(
-    long Id, string Username, string PasswordHash, string RoleCode);
+    long Id, string Username, string PasswordHash, string RoleCode, bool IsLocked);
 
 public sealed record RefreshRequest(string? RefreshToken);
 
