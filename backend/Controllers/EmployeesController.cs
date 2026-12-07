@@ -1,0 +1,145 @@
+using System.ComponentModel.DataAnnotations;
+using AttendanceApp.Data;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace AttendanceApp.Controllers;
+
+[ApiController]
+[Route("api/employees")]
+[Authorize(Roles = "ADMIN")]
+public sealed class EmployeesController(AttendanceDbContext db) : ControllerBase
+{
+    [HttpGet("filters")]
+    public async Task<EmployeeFilterOptions> Filters(CancellationToken ct)
+    {
+        var departments = await db.Database.SqlQueryRaw<DepartmentOption>("""
+            SELECT id AS Id, department_name AS Name
+            FROM dbo.departments
+            WHERE deleted = 0
+            ORDER BY department_name, id
+            """).ToListAsync(ct);
+
+        var roles = await db.Database.SqlQueryRaw<RoleSummary>("""
+            SELECT id AS Id, role_code AS Code, role_name AS Name
+            FROM dbo.roles
+            WHERE deleted = 0
+            ORDER BY role_name, id
+            """).ToListAsync(ct);
+
+        return new EmployeeFilterOptions(departments, roles);
+    }
+
+    [HttpGet]
+    public async Task<EmployeeListPage> List([FromQuery] EmployeeListQuery query, CancellationToken ct)
+    {
+        var employees = db.Database.SqlQueryRaw<EmployeeListItem>("""
+            SELECT e.id AS Id, e.employee_code AS EmployeeCode, e.full_name AS FullName,
+                   e.username AS Username, d.id AS DepartmentId, d.department_name AS DepartmentName,
+                   p.position_name AS PositionName, r.role_code AS RoleCode, r.role_name AS RoleName,
+                   e.is_locked AS IsLocked
+            FROM dbo.employees AS e
+            LEFT JOIN dbo.departments AS d ON d.id = e.department_id AND d.deleted = 0
+            LEFT JOIN dbo.positions AS p ON p.id = e.position_id AND p.deleted = 0
+            LEFT JOIN dbo.roles AS r ON r.id = e.role_id AND r.deleted = 0
+            WHERE e.deleted = 0
+            """);
+
+        if (query.Keyword?.Trim() is { Length: > 0 } keyword)
+        {
+            employees = employees.Where(e => e.EmployeeCode.Contains(keyword) || e.FullName.Contains(keyword));
+        }
+
+        if (query.DepartmentId is long departmentId)
+        {
+            employees = employees.Where(e => e.DepartmentId == departmentId);
+        }
+
+        if (query.RoleCode?.Trim() is { Length: > 0 } roleCode)
+        {
+            var normalizedRole = roleCode.ToUpperInvariant();
+            employees = employees.Where(e => e.RoleCode == normalizedRole);
+        }
+
+        if (query.IsLocked is bool isLocked)
+        {
+            employees = employees.Where(e => e.IsLocked == isLocked);
+        }
+
+        var total = await employees.CountAsync(ct);
+        var offset = ((long)query.Page - 1) * query.PageSize;
+        if (offset >= total)
+        {
+            return new EmployeeListPage([], query.Page, query.PageSize, total);
+        }
+
+        var descending = query.SortDirection == "desc";
+        var ordered = (query.SortBy, descending) switch
+        {
+            ("fullName", false) => employees.OrderBy(e => e.FullName),
+            ("fullName", true) => employees.OrderByDescending(e => e.FullName),
+            ("departmentName", false) => employees.OrderBy(e => e.DepartmentName),
+            ("departmentName", true) => employees.OrderByDescending(e => e.DepartmentName),
+            (_, true) => employees.OrderByDescending(e => e.EmployeeCode),
+            _ => employees.OrderBy(e => e.EmployeeCode)
+        };
+
+        var items = await ordered.ThenBy(e => e.Id)
+            .Skip((int)offset)
+            .Take(query.PageSize)
+            .ToListAsync(ct);
+
+        return new EmployeeListPage(items, query.Page, query.PageSize, total);
+    }
+}
+
+public sealed class EmployeeListQuery
+{
+    [Range(1, int.MaxValue)]
+    public int Page { get; init; } = 1;
+
+    [Range(1, 100)]
+    public int PageSize { get; init; } = 20;
+
+    [StringLength(150)]
+    public string? Keyword { get; init; }
+
+    [Range(typeof(long), "1", "9223372036854775807")]
+    public long? DepartmentId { get; init; }
+
+    [StringLength(30)]
+    public string? RoleCode { get; init; }
+
+    public bool? IsLocked { get; init; }
+
+    [RegularExpression("^(employeeCode|fullName|departmentName)$")]
+    public string SortBy { get; init; } = "employeeCode";
+
+    [RegularExpression("^(asc|desc)$")]
+    public string SortDirection { get; init; } = "asc";
+}
+
+public sealed record EmployeeListItem(
+    long Id,
+    string EmployeeCode,
+    string FullName,
+    string Username,
+    long? DepartmentId,
+    string? DepartmentName,
+    string? PositionName,
+    string? RoleCode,
+    string? RoleName,
+    bool IsLocked);
+
+public sealed record EmployeeListPage(
+    IReadOnlyList<EmployeeListItem> Items,
+    int Page,
+    int PageSize,
+    int Total);
+
+public sealed record DepartmentOption(long Id, string Name);
+
+public sealed record EmployeeFilterOptions(
+    IReadOnlyList<DepartmentOption> Departments,
+    IReadOnlyList<RoleSummary> Roles);

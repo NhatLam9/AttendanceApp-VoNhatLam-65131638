@@ -1,3 +1,5 @@
+import { request } from './api'
+
 export type Credentials = { username: string; password: string }
 
 export type Tokens = {
@@ -8,23 +10,8 @@ export type Tokens = {
 
 export type Profile = { employeeId: string; username: string; role: string }
 
-export class AuthError extends Error {
-  readonly status: number
-
-  constructor(status: number) {
-    super(`HTTP ${status}`)
-    this.status = status
-  }
-}
-
-async function request(path: string, options?: RequestInit): Promise<Response> {
-  const response = await fetch(`/api/auth/${path}`, { ...options, cache: 'no-store' })
-  if (!response.ok) throw new AuthError(response.status)
-  return response
-}
-
 function post(path: string, body: object) {
-  return request(path, {
+  return request(`auth/${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -36,7 +23,7 @@ export async function login(credentials: Credentials): Promise<Tokens> {
 }
 
 export async function getProfile(accessToken: string): Promise<Profile> {
-  return (await request('me', {
+  return (await request('auth/me', {
     headers: { Authorization: `Bearer ${accessToken}` },
   })).json()
 }
