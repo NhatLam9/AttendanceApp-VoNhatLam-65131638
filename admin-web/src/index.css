@@ -42,7 +42,7 @@ body {
 
 .portal-alert { margin-bottom: 20px; }
 
-.portal-nav { display: flex; gap: 4px; }
+.portal-nav { display: flex; flex-wrap: wrap; gap: 4px; }
 .portal-sign-out { margin-left: auto; }
 
 .employees-content {
@@ -120,3 +120,11 @@ body {
   border-radius: 8px;
   isolation: isolate;
 }
+
+.assignment-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  column-gap: 12px;
+}
+
+.assignment-period { margin-bottom: 20px; }

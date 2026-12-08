@@ -1,0 +1,243 @@
+using System.ComponentModel.DataAnnotations;
+using System.Data;
+using System.Globalization;
+using AttendanceApp.Data;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+
+namespace AttendanceApp.Controllers;
+
+[ApiController]
+[Authorize(Roles = "ADMIN,HR,MANAGER")]
+[Route("api/shift-assignments")]
+public sealed class ShiftAssignmentsController(AttendanceDbContext db) : ControllerBase
+{
+    [HttpGet]
+    public async Task<ActionResult<WorkConfigurationPage<ShiftAssignmentItem>>> List(
+        [FromQuery] ShiftAssignmentQuery query, CancellationToken ct)
+    {
+        var scope = await Scope(ct);
+        if (scope is null || !InScope(scope, query.DepartmentId)) return Forbid();
+
+        var from = query.From.GetValueOrDefault();
+        var to = query.To.GetValueOrDefault();
+        var assignments = db.Database.SqlQuery<ShiftAssignmentItem>($"""
+            SELECT a.id AS Id, a.work_date AS WorkDate, e.employee_code AS EmployeeCode, e.full_name AS EmployeeName,
+                   d.department_name AS DepartmentName, s.id AS ShiftId, s.shift_name AS ShiftName,
+                   s.start_time AS StartTime, s.end_time AS EndTime, l.location_name AS LocationName
+            FROM dbo.shift_assignments AS a
+            JOIN dbo.employees AS e ON e.id = a.employee_id
+            JOIN dbo.shifts AS s ON s.id = a.shift_id
+            JOIN dbo.work_locations AS l ON l.id = a.work_location_id
+            LEFT JOIN dbo.departments AS d ON d.id = e.department_id
+            WHERE a.deleted = 0 AND a.work_date BETWEEN {from} AND {to}
+              AND ({scope.DepartmentId} = 0 OR e.department_id = {scope.DepartmentId})
+              AND ({query.DepartmentId ?? 0} = 0 OR e.department_id = {query.DepartmentId ?? 0})
+            """);
+
+        if (query.Keyword?.Trim() is { Length: > 0 } keyword)
+            assignments = assignments.Where(a => a.EmployeeCode.Contains(keyword) || a.EmployeeName.Contains(keyword));
+        if (query.ShiftId is long shiftId)
+            assignments = assignments.Where(a => a.ShiftId == shiftId);
+
+        var total = await assignments.CountAsync(ct);
+        var offset = ((long)query.Page - 1) * query.PageSize;
+        var rows = offset >= total ? [] : await assignments.OrderBy(a => a.WorkDate).ThenBy(a => a.EmployeeCode)
+            .ThenBy(a => a.StartTime).ThenBy(a => a.Id).Skip((int)offset).Take(query.PageSize).ToListAsync(ct);
+        return new WorkConfigurationPage<ShiftAssignmentItem>(rows, query.Page, query.PageSize, total);
+    }
+
+    [HttpGet("options")]
+    public async Task<ActionResult<ShiftAssignmentOptions>> Options(CancellationToken ct)
+    {
+        var scope = await Scope(ct);
+        if (scope is null) return Forbid();
+
+        var departments = await db.Database.SqlQuery<EmployeeReferenceOption>($"""
+            SELECT id AS Id, department_name AS Name FROM dbo.departments
+            WHERE deleted = 0 AND ({scope.DepartmentId} = 0 OR id = {scope.DepartmentId})
+            ORDER BY department_name, id
+            """).ToListAsync(ct);
+        var shifts = await db.Database.SqlQueryRaw<AssignmentShiftOption>("""
+            SELECT id AS Id, shift_code AS Code, shift_name AS Name, start_time AS StartTime, end_time AS EndTime
+            FROM dbo.shifts WHERE deleted = 0 ORDER BY shift_code, id
+            """).ToListAsync(ct);
+        var locations = await db.Database.SqlQueryRaw<EmployeeReferenceOption>("""
+            SELECT id AS Id, location_name AS Name FROM dbo.work_locations WHERE deleted = 0 ORDER BY location_name, id
+            """).ToListAsync(ct);
+        return new ShiftAssignmentOptions(departments, shifts, locations);
+    }
+
+    [HttpGet("employees")]
+    public async Task<ActionResult<IReadOnlyList<AssignmentEmployeeOption>>> Employees(
+        [FromQuery, StringLength(150)] string? keyword, CancellationToken ct)
+    {
+        var scope = await Scope(ct);
+        if (scope is null) return Forbid();
+
+        var employees = db.Database.SqlQuery<AssignmentEmployeeOption>($"""
+            SELECT e.id AS Id, e.employee_code AS Code, e.full_name AS Name
+            FROM dbo.employees AS e WHERE e.deleted = 0
+              AND ({scope.DepartmentId} = 0 OR e.department_id = {scope.DepartmentId})
+            """);
+        if (keyword?.Trim() is { Length: > 0 } search)
+            employees = employees.Where(e => e.Code.Contains(search) || e.Name.Contains(search));
+        return await employees.OrderBy(e => e.Code).ThenBy(e => e.Id).Take(50).ToListAsync(ct);
+    }
+
+    [HttpPost]
+    [ProducesResponseType(typeof(ShiftAssignmentSaveResult), StatusCodes.Status201Created)]
+    public async Task<ActionResult<ShiftAssignmentSaveResult>> Create(ShiftAssignmentInput input, CancellationToken ct)
+    {
+        var from = input.From.GetValueOrDefault();
+        var to = input.To.GetValueOrDefault();
+        var employeeId = input.EmployeeId ?? 0;
+        var departmentId = input.DepartmentId ?? 0;
+        var weekdaysOnly = input.WeekdaysOnly;
+
+        try
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            var scope = await Scope(ct);
+            if (scope is null || !InScope(scope, input.DepartmentId)) return Forbid();
+
+            var shift = await db.Database.SqlQuery<AssignmentShiftOption>($"""
+                SELECT id AS Id, shift_code AS Code, shift_name AS Name, start_time AS StartTime, end_time AS EndTime
+                FROM dbo.shifts WHERE id = {input.ShiftId} AND deleted = 0
+                """).SingleOrDefaultAsync(ct);
+            if (shift is null) return Invalid(nameof(input.ShiftId), "Ca làm việc không còn hiệu lực.");
+            if (!await db.Database.SqlQuery<long>($"""
+                SELECT id AS [Value] FROM dbo.work_locations WHERE id = {input.LocationId} AND deleted = 0
+                """).AnyAsync(ct))
+                return Invalid(nameof(input.LocationId), "Điểm chấm công không còn hiệu lực.");
+            if (departmentId != 0 && !await db.Database.SqlQuery<long>($"""
+                SELECT id AS [Value] FROM dbo.departments WHERE id = {departmentId} AND deleted = 0
+                """).AnyAsync(ct))
+                return Invalid(nameof(input.DepartmentId), "Phòng ban không còn hiệu lực.");
+
+            var conflict = await db.Database.SqlQuery<AssignmentConflict>($"""
+                SELECT a.work_date AS WorkDate, e.employee_code AS EmployeeCode, s.shift_name AS ShiftName
+                FROM dbo.shift_assignments AS a
+                JOIN dbo.employees AS e ON e.id = a.employee_id
+                JOIN dbo.shifts AS s ON s.id = a.shift_id
+                WHERE e.deleted = 0 AND a.deleted = 0 AND a.work_date BETWEEN {from} AND {to}
+                  AND ({employeeId} = 0 OR e.id = {employeeId})
+                  AND ({departmentId} = 0 OR e.department_id = {departmentId})
+                  AND ({scope.DepartmentId} = 0 OR e.department_id = {scope.DepartmentId})
+                  AND ({weekdaysOnly} = 0 OR (DATEDIFF(day, '19000101', a.work_date) % 7 + 7) % 7 < 5)
+                  AND s.start_time < {shift.EndTime} AND s.end_time > {shift.StartTime}
+                """).OrderBy(a => a.WorkDate).ThenBy(a => a.EmployeeCode).FirstOrDefaultAsync(ct);
+            if (conflict is not null)
+            {
+                var date = conflict.WorkDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+                return Problem(statusCode: StatusCodes.Status409Conflict,
+                    detail: $"{conflict.EmployeeCode} đã có ca {conflict.ShiftName} trùng giờ ngày {date}.");
+            }
+
+            var inserted = await db.Database.ExecuteSqlAsync($"""
+                ;WITH Dates AS (
+                    SELECT CAST({from} AS date) AS WorkDate
+                    UNION ALL
+                    SELECT DATEADD(day, 1, WorkDate) FROM Dates WHERE WorkDate < {to}
+                )
+                INSERT INTO dbo.shift_assignments
+                    (employee_id, shift_id, work_location_id, work_date, created_user, updated_user)
+                SELECT e.id, {input.ShiftId}, {input.LocationId}, dates.WorkDate, {scope.Actor}, {scope.Actor}
+                FROM dbo.employees AS e
+                CROSS JOIN Dates AS dates
+                WHERE e.deleted = 0
+                  AND ({employeeId} = 0 OR e.id = {employeeId})
+                  AND ({departmentId} = 0 OR e.department_id = {departmentId})
+                  AND ({scope.DepartmentId} = 0 OR e.department_id = {scope.DepartmentId})
+                  AND ({weekdaysOnly} = 0 OR (DATEDIFF(day, '19000101', dates.WorkDate) % 7 + 7) % 7 < 5)
+                """, ct);
+            if (inserted == 0)
+                return Invalid(nameof(input.EmployeeId), "Không có nhân viên hợp lệ trong phạm vi phân ca.");
+
+            await transaction.CommitAsync(ct);
+            return StatusCode(StatusCodes.Status201Created, new ShiftAssignmentSaveResult(inserted));
+        }
+        catch (SqlException error) when (error.Number is 1205 or 2601 or 2627)
+        {
+            return Problem(statusCode: StatusCodes.Status409Conflict,
+                detail: "Lịch phân ca đang thay đổi hoặc đã có ca trùng. Vui lòng tải lại lịch và thử lại.");
+        }
+    }
+
+    private async Task<AssignmentScope?> Scope(CancellationToken ct)
+    {
+        if (!long.TryParse(User.FindFirst("sub")?.Value, out var actor) || actor <= 0) return null;
+        if (User.IsInRole("ADMIN") || User.IsInRole("HR")) return new AssignmentScope(actor, 0);
+        if (!User.IsInRole("MANAGER")) return null;
+
+        var departmentId = await db.Database.SqlQuery<long>($"""
+            SELECT d.id AS [Value]
+            FROM dbo.employees AS e JOIN dbo.departments AS d ON d.id = e.department_id
+            WHERE e.id = {actor} AND e.deleted = 0 AND e.is_locked = 0 AND d.deleted = 0
+            """).SingleOrDefaultAsync(ct);
+        return departmentId == 0 ? null : new AssignmentScope(actor, departmentId);
+    }
+
+    private static bool InScope(AssignmentScope scope, long? departmentId) =>
+        departmentId is null || scope.DepartmentId == 0 || scope.DepartmentId == departmentId;
+
+    private ActionResult Invalid(string field, string message)
+    {
+        ModelState.AddModelError(field, message);
+        return ValidationProblem(ModelState);
+    }
+
+    private sealed record AssignmentScope(long Actor, long DepartmentId);
+}
+
+public class ShiftAssignmentRange : IValidatableObject
+{
+    [Required] public DateOnly? From { get; init; }
+    [Required] public DateOnly? To { get; init; }
+
+    public virtual IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (From is DateOnly from && To is DateOnly to && (to < from || to.DayNumber - from.DayNumber >= 31))
+            yield return new ValidationResult("Chọn khoảng ngày hợp lệ, tối đa 31 ngày.", [nameof(To)]);
+    }
+}
+
+public sealed class ShiftAssignmentQuery : ShiftAssignmentRange
+{
+    [Range(1, int.MaxValue)] public int Page { get; init; } = 1;
+    [Range(1, 100)] public int PageSize { get; init; } = 20;
+    [StringLength(150)] public string? Keyword { get; init; }
+    [Range(typeof(long), "1", "9223372036854775807")] public long? DepartmentId { get; init; }
+    [Range(typeof(long), "1", "9223372036854775807")] public long? ShiftId { get; init; }
+}
+
+public sealed class ShiftAssignmentInput : ShiftAssignmentRange
+{
+    [Range(typeof(long), "1", "9223372036854775807")] public long? EmployeeId { get; init; }
+    [Range(typeof(long), "1", "9223372036854775807")] public long? DepartmentId { get; init; }
+    [Range(typeof(long), "1", "9223372036854775807")] public long ShiftId { get; init; }
+    [Range(typeof(long), "1", "9223372036854775807")] public long LocationId { get; init; }
+    public bool WeekdaysOnly { get; init; }
+
+    public override IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        foreach (var error in base.Validate(validationContext)) yield return error;
+        if (EmployeeId.HasValue == DepartmentId.HasValue)
+            yield return new ValidationResult("Chọn một nhân viên hoặc một phòng ban.", [nameof(EmployeeId)]);
+        if (WeekdaysOnly && From is DateOnly from && To is DateOnly to &&
+            from.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday &&
+            to.DayNumber - from.DayNumber <= (from.DayOfWeek == DayOfWeek.Saturday ? 1 : 0))
+            yield return new ValidationResult("Khoảng ngày không có ngày từ thứ Hai đến thứ Sáu.", [nameof(To)]);
+    }
+}
+
+public sealed record ShiftAssignmentItem(long Id, DateOnly WorkDate, string EmployeeCode, string EmployeeName,
+    string? DepartmentName, long ShiftId, string ShiftName, TimeOnly StartTime, TimeOnly EndTime, string LocationName);
+public sealed record AssignmentShiftOption(long Id, string Code, string Name, TimeOnly StartTime, TimeOnly EndTime);
+public sealed record AssignmentEmployeeOption(long Id, string Code, string Name);
+public sealed record ShiftAssignmentOptions(IReadOnlyList<EmployeeReferenceOption> Departments,
+    IReadOnlyList<AssignmentShiftOption> Shifts, IReadOnlyList<EmployeeReferenceOption> Locations);
+public sealed record AssignmentConflict(DateOnly WorkDate, string EmployeeCode, string ShiftName);
+public sealed record ShiftAssignmentSaveResult(int Count);
