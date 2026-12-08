@@ -1,0 +1,77 @@
+using System.ComponentModel.DataAnnotations;
+using System.Security.Cryptography;
+using AttendanceApp.Data;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace AttendanceApp.Controllers;
+
+[Route("api/work-locations")]
+public sealed class WorkLocationsController(AttendanceDbContext db)
+    : WorkConfigurationController<WorkLocationInput, WorkLocationItem>(db)
+{
+    protected override string DuplicateMessage => "Tên điểm chấm công đã tồn tại.";
+    protected override string InUseMessage => "Điểm chấm công đã được dùng để phân ca nên không thể xóa.";
+
+    protected override IOrderedQueryable<WorkLocationItem> Search(string? keyword)
+    {
+        var locations = Db.Database.SqlQueryRaw<WorkLocationItem>("""
+            SELECT l.id AS Id, l.location_name AS Name, l.address AS Address, l.latitude AS Latitude,
+                   l.longitude AS Longitude, l.radius_m AS RadiusM, l.wifi_ssid AS WifiSsid, l.wifi_bssid AS WifiBssid,
+                   (SELECT COUNT(*) FROM dbo.shift_assignments AS a WHERE a.work_location_id = l.id) AS AssignmentCount
+            FROM dbo.work_locations AS l WHERE l.deleted = 0
+            """);
+        if (!string.IsNullOrEmpty(keyword))
+            locations = locations.Where(l => l.Name.Contains(keyword) || (l.Address != null && l.Address.Contains(keyword)));
+        return locations.OrderBy(l => l.Name).ThenBy(l => l.Id);
+    }
+
+    protected override FormattableString Insert(WorkLocationInput input, long actor)
+    {
+        var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        return $"""
+            INSERT INTO dbo.work_locations (location_name, address, latitude, longitude, radius_m,
+                                            wifi_ssid, wifi_bssid, qr_secret, created_user, updated_user)
+            VALUES ({input.Name.Trim()}, {OptionalText(input.Address)}, {Rounded(input.Latitude)}, {Rounded(input.Longitude)},
+                    {input.RadiusM}, {OptionalText(input.WifiSsid)}, {OptionalText(input.WifiBssid)}, {secret}, {actor}, {actor})
+            """;
+    }
+
+    protected override FormattableString Edit(long id, WorkLocationInput input, long actor) => $"""
+        UPDATE dbo.work_locations
+        SET location_name = {input.Name.Trim()}, address = {OptionalText(input.Address)},
+            latitude = {Rounded(input.Latitude)}, longitude = {Rounded(input.Longitude)}, radius_m = {input.RadiusM},
+            wifi_ssid = {OptionalText(input.WifiSsid)}, wifi_bssid = {OptionalText(input.WifiBssid)},
+            updated_user = {actor}, updated_date = SYSUTCDATETIME()
+        WHERE id = {id} AND deleted = 0
+        """;
+
+    protected override FormattableString DeleteUnused(long id, long actor) => $"""
+        UPDATE dbo.work_locations SET deleted = 1, updated_user = {actor}, updated_date = SYSUTCDATETIME()
+        WHERE id = {id} AND deleted = 0
+          AND NOT EXISTS (SELECT 1 FROM dbo.shift_assignments WHERE work_location_id = {id})
+        """;
+
+    protected override FormattableString FindActive(long id) =>
+        $"SELECT id AS [Value] FROM dbo.work_locations WHERE id = {id} AND deleted = 0";
+
+    private static decimal Rounded(decimal? coordinate) =>
+        Math.Round(coordinate.GetValueOrDefault(), 6, MidpointRounding.AwayFromZero);
+
+    private static string? OptionalText(string? value) =>
+        value?.Trim() is { Length: > 0 } text ? text : null;
+}
+
+public sealed class WorkLocationInput
+{
+    [Required, StringLength(150)] public string Name { get; init; } = "";
+    [StringLength(300)] public string? Address { get; init; }
+    [Required, Range(typeof(decimal), "-90", "90")] public decimal? Latitude { get; init; }
+    [Required, Range(typeof(decimal), "-180", "180")] public decimal? Longitude { get; init; }
+    [Range(1, int.MaxValue)] public int RadiusM { get; init; }
+    [StringLength(100)] public string? WifiSsid { get; init; }
+    [StringLength(50)] public string? WifiBssid { get; init; }
+}
+
+public sealed record WorkLocationItem(long Id, string Name, string? Address, decimal Latitude, decimal Longitude,
+    int RadiusM, string? WifiSsid, string? WifiBssid, int AssignmentCount);

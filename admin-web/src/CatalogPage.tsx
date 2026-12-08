@@ -3,19 +3,21 @@ import { Alert, Button, Card, Dropdown, Input, Space, Table, Tag, Typography } f
 import type { TableColumnsType, TableProps } from 'antd'
 import CatalogEntryDialog from './CatalogEntryDialog'
 import type { CatalogAction } from './CatalogEntryDialog'
-import { catalogError, employeeCatalogs, getCatalog } from './catalog'
+import { catalogEntryLabel, catalogError, employeeCatalogs, getCatalog } from './catalog'
 import type { CatalogEntry, CatalogKind, CatalogQuery, CatalogResult } from './catalog'
 
 const initialQuery: CatalogQuery = { page: 1, pageSize: 20, keyword: '' }
 const catalogKinds: CatalogKind[] = ['departments', 'positions', 'request-types']
+const configurationKinds: CatalogKind[] = ['shifts', 'work-locations']
 
-export default function CatalogPage({ accessToken }: { accessToken: string }) {
-  const [kind, setKind] = useState<CatalogKind>('departments')
+export default function CatalogPage({ accessToken, configuration }: { accessToken: string; configuration: boolean }) {
+  const kinds = configuration ? configurationKinds : catalogKinds
+  const [kind, setKind] = useState<CatalogKind>(kinds[0])
 
   return (
     <>
-      <nav className="catalog-nav" aria-label="Danh mục nhân sự">
-        {catalogKinds.map((item) => (
+      <nav className="catalog-nav" aria-label={configuration ? 'Cấu hình chấm công' : 'Danh mục nhân sự'}>
+        {kinds.map((item) => (
           <Button key={item} type={kind === item ? 'primary' : 'text'}
             aria-current={kind === item ? 'page' : undefined}
             onClick={() => setKind(item)}>{employeeCatalogs[item].label}</Button>
@@ -28,15 +30,31 @@ export default function CatalogPage({ accessToken }: { accessToken: string }) {
 
 function CatalogTable({ kind, accessToken }: { kind: CatalogKind; accessToken: string }) {
   const { label, noun } = employeeCatalogs[kind]
-  const columns: TableColumnsType<CatalogEntry> = [
-    { title: `Mã ${noun}`, dataIndex: 'code', width: 140 },
-    { title: `Tên ${noun}`, dataIndex: 'name' },
-  ]
+  const isLocation = kind === 'work-locations'
+  const columns: TableColumnsType<CatalogEntry> = []
+  if (!isLocation) columns.push({ title: `Mã ${noun}`, dataIndex: 'code', width: 140 })
+  columns.push({ title: `Tên ${noun}`, dataIndex: 'name' })
   if (kind === 'request-types') {
     columns.push(
       { title: 'Trừ quỹ phép', dataIndex: 'deductLeave', width: 140,
         render: (deductLeave: boolean) => <Tag color={deductLeave ? 'blue' : 'default'}>{deductLeave ? 'Có' : 'Không'}</Tag> },
       { title: 'Số đơn', dataIndex: 'requestCount', align: 'right', width: 95 },
+    )
+  } else if (kind === 'shifts') {
+    columns.push(
+      { title: 'Bắt đầu', dataIndex: 'startTime', width: 105 },
+      { title: 'Kết thúc', dataIndex: 'endTime', width: 105 },
+      { title: 'Đi muộn (phút)', dataIndex: 'lateGraceMin', align: 'right', width: 140 },
+      { title: 'Về sớm (phút)', dataIndex: 'earlyLeaveGraceMin', align: 'right', width: 140 },
+      { title: 'Lượt phân ca', dataIndex: 'assignmentCount', align: 'right', width: 125 },
+    )
+  } else if (isLocation) {
+    columns.push(
+      { title: 'Địa chỉ', dataIndex: 'address' },
+      { title: 'Tọa độ (vĩ độ, kinh độ)', key: 'coordinates', width: 200,
+        render: (_, row) => `${row.latitude}, ${row.longitude}` },
+      { title: 'Bán kính (m)', dataIndex: 'radiusM', align: 'right', width: 125 },
+      { title: 'Lượt phân ca', dataIndex: 'assignmentCount', align: 'right', width: 125 },
     )
   } else {
     columns.push({ title: 'Số nhân viên', dataIndex: 'employeeCount', align: 'right', width: 130 })
@@ -110,7 +128,7 @@ function CatalogTable({ kind, accessToken }: { kind: CatalogKind; accessToken: s
         <Typography.Title id="screen-title" level={1}>{label}</Typography.Title>
         <Space wrap size={[12, 8]}>
           <Typography.Text type="secondary" aria-live="polite">
-            {entry ? `${entry.code} · ${entry.name}` : `Chọn một ${noun} để thao tác`}
+            {entry ? catalogEntryLabel(entry) : `Chọn một ${noun} để thao tác`}
           </Typography.Text>
           <Dropdown trigger={['click']} disabled={!entry || loading} menu={{
             items: [
@@ -132,18 +150,18 @@ function CatalogTable({ kind, accessToken }: { kind: CatalogKind; accessToken: s
       <label className="catalog-search">
         {`Tìm ${noun}`}
         <Input value={searchText} onChange={(event) => setSearchText(event.target.value)}
-          placeholder={`Nhập mã hoặc tên ${noun}`} allowClear maxLength={150} />
+          placeholder={isLocation ? 'Nhập tên hoặc địa chỉ' : `Nhập mã hoặc tên ${noun}`} allowClear maxLength={150} />
       </label>
       {notice && <Alert className="portal-alert" type="success" showIcon closable title={notice} onClose={() => setNotice('')} />}
       {error && <Alert className="portal-alert" type="error" showIcon title={error}
         action={<Button size="small" onClick={() => setReload((value) => value + 1)}>Thử lại</Button>} />}
       <Table<CatalogEntry> rowKey="id" columns={columns} dataSource={data?.items ?? []} loading={loading}
-        scroll={{ x: kind === 'request-types' ? 620 : 520 }} onChange={handlePage}
+        scroll={{ x: kind === 'shifts' || isLocation ? 870 : kind === 'request-types' ? 620 : 520 }} onChange={handlePage}
         locale={{ emptyText: error ? 'Chưa tải được dữ liệu' : loading ? 'Đang tải…' : `Không tìm thấy ${noun}` }}
         rowSelection={{
           type: 'radio',
           selectedRowKeys: entry ? [entry.id] : [],
-          getCheckboxProps: (row) => ({ disabled: loading, 'aria-label': `Chọn ${row.code} · ${row.name}` }),
+          getCheckboxProps: (row) => ({ disabled: loading, 'aria-label': `Chọn ${catalogEntryLabel(row)}` }),
           onSelect: (row) => setSelected({ id: row.id, query }),
         }}
         pagination={{

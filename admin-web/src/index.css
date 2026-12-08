@@ -111,3 +111,12 @@ body {
 }
 
 .catalog-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+
+.work-field-number { width: 100%; }
+
+.work-location-map {
+  height: 280px;
+  border: 1px solid #dce9e3;
+  border-radius: 8px;
+  isolation: isolate;
+}

@@ -4,14 +4,43 @@ export const employeeCatalogs = {
   departments: { label: 'Phòng ban', noun: 'phòng ban' },
   positions: { label: 'Chức vụ', noun: 'chức vụ' },
   'request-types': { label: 'Loại đơn', noun: 'loại đơn' },
+  shifts: { label: 'Ca làm việc', noun: 'ca làm việc' },
+  'work-locations': { label: 'Điểm chấm công', noun: 'điểm chấm công' },
 } as const
 
 export type CatalogKind = keyof typeof employeeCatalogs
 
-export type CatalogInput = { code: string; name: string; deductLeave?: boolean }
-export type CatalogEntry = CatalogInput & { id: number; employeeCount?: number; requestCount?: number }
+export type CatalogInput = {
+  code?: string
+  name: string
+  deductLeave?: boolean
+  startTime?: string
+  endTime?: string
+  lateGraceMin?: number
+  earlyLeaveGraceMin?: number
+  address?: string
+  latitude?: number
+  longitude?: number
+  radiusM?: number
+  wifiSsid?: string
+  wifiBssid?: string
+}
+export type CatalogEntry = CatalogInput & {
+  id: number
+  employeeCount?: number
+  requestCount?: number
+  assignmentCount?: number
+}
 export type CatalogQuery = { page: number; pageSize: number; keyword: string }
 export type CatalogResult = { items: CatalogEntry[]; page: number; pageSize: number; total: number }
+
+export function catalogEntryLabel(entry: CatalogEntry) {
+  return entry.code ? `${entry.code} · ${entry.name}` : entry.name
+}
+
+export function timeWithSeconds(value: string) {
+  return value.length === 5 ? `${value}:00` : value
+}
 
 export async function getCatalog(kind: CatalogKind, token: string, query: CatalogQuery, signal: AbortSignal): Promise<CatalogResult> {
   const params = new URLSearchParams({

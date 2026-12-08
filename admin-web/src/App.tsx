@@ -21,7 +21,7 @@ function createSession(profile: Profile, tokens: Tokens, issuedAt = Date.now()):
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
-  const [section, setSection] = useState<'account' | 'employees' | 'catalog'>('account')
+  const [section, setSection] = useState<'account' | 'employees' | 'catalog' | 'configuration'>('account')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const signingOut = useRef(false)
@@ -129,6 +129,8 @@ export default function App() {
               disabled={busy} onClick={() => setSection('employees')}>Nhân sự</Button>
             <Button type={section === 'catalog' ? 'primary' : 'text'} aria-current={section === 'catalog' ? 'page' : undefined}
               disabled={busy} onClick={() => setSection('catalog')}>Danh mục</Button>
+            <Button type={section === 'configuration' ? 'primary' : 'text'} aria-current={section === 'configuration' ? 'page' : undefined}
+              disabled={busy} onClick={() => setSection('configuration')}>Cấu hình</Button>
           </nav>
         )}
         {session && <Button className="portal-sign-out" loading={busy} onClick={handleLogout}>Đăng xuất</Button>}
@@ -137,10 +139,10 @@ export default function App() {
         <section className="employees-content" aria-labelledby="screen-title">
           {error && <Alert className="portal-alert" type="error" title={error} showIcon role="alert" />}
           <Suspense fallback={<p role="status">Đang tải trang…</p>}>
-            {section === 'catalog'
-              ? <CatalogPage accessToken={session.tokens.accessToken} />
-              : <EmployeesPage accessToken={session.tokens.accessToken} currentEmployeeId={session.profile.employeeId}
-                  onSessionRevoked={() => { setSession(null); setSection('account') }} />}
+            {section === 'employees'
+              ? <EmployeesPage accessToken={session.tokens.accessToken} currentEmployeeId={session.profile.employeeId}
+                  onSessionRevoked={() => { setSession(null); setSection('account') }} />
+              : <CatalogPage key={section} accessToken={session.tokens.accessToken} configuration={section === 'configuration'} />}
           </Suspense>
         </section>
       ) : (
