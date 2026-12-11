@@ -6,7 +6,8 @@ import EmployeeActionModal from './EmployeeActionModal'
 import type { EmployeeAction } from './EmployeeActionModal'
 import EmployeeProfileModal from './EmployeeProfileModal'
 import { employeeActionError, getEmployee, getEmployeeFilters, getEmployees } from './employees'
-import type { Employee, EmployeeDetails, EmployeeFilters, EmployeePage, EmployeeQuery, EmployeeSort } from './employees'
+import type { Employee, EmployeeDetailFilters, EmployeeDetails, EmployeeFilters, EmployeePage, EmployeeQuery, EmployeeSort } from './employees'
+import { selectableTableRows } from './selectableTableRows'
 
 const defaultQuery: EmployeeQuery = {
   page: 1,
@@ -33,7 +34,12 @@ function sortField(key: unknown): EmployeeSort {
   return key === 'fullName' || key === 'departmentName' ? key : 'employeeCode'
 }
 
-type Props = { accessToken: string; currentEmployeeId: string; onSessionRevoked: () => void }
+type Props = {
+  accessToken: string
+  currentEmployeeId: string
+  initialFilters?: EmployeeDetailFilters
+  onSessionRevoked: () => void
+}
 
 const actionSuccess = {
   lock: 'Đã khóa tài khoản',
@@ -42,9 +48,9 @@ const actionSuccess = {
   remove: 'Đã xóa nhân viên',
 }
 
-export default function EmployeesPage({ accessToken, currentEmployeeId, onSessionRevoked }: Props) {
+export default function EmployeesPage({ accessToken, currentEmployeeId, initialFilters, onSessionRevoked }: Props) {
   const [searchText, setSearchText] = useState('')
-  const [query, setQuery] = useState<EmployeeQuery>(defaultQuery)
+  const [query, setQuery] = useState<EmployeeQuery>(() => ({ ...defaultQuery, ...initialFilters }))
   const [reload, setReload] = useState(0)
   const [creating, setCreating] = useState(false)
   const [success, setSuccess] = useState('')
@@ -116,7 +122,7 @@ export default function EmployeesPage({ accessToken, currentEmployeeId, onSessio
   function resetFilters() {
     setSearchText('')
     setQuery((current) => ({ ...current, page: 1, keyword: '', departmentId: undefined,
-      roleCode: undefined, isLocked: undefined }))
+      positionId: undefined, roleCode: undefined, isLocked: undefined }))
   }
 
   function handleCreated(employeeCode: string) {
@@ -265,6 +271,12 @@ export default function EmployeesPage({ accessToken, currentEmployeeId, onSessio
             options={filters?.departments.map(({ id, name }) => ({ value: id, label: name }))} />
         </label>
         <label>
+          Chức vụ
+          <Select aria-label="Chức vụ" value={query.positionId} allowClear disabled={!filters}
+            placeholder="Tất cả chức vụ" onChange={(positionId) => changeFilters({ positionId })}
+            options={filters?.positions.map(({ id, name }) => ({ value: id, label: name }))} />
+        </label>
+        <label>
           Vai trò
           <Select aria-label="Vai trò" value={query.roleCode} allowClear disabled={!filters}
             placeholder="Tất cả vai trò" onChange={(roleCode) => changeFilters({ roleCode })}
@@ -283,17 +295,14 @@ export default function EmployeesPage({ accessToken, currentEmployeeId, onSessio
         <Alert className="portal-alert" showIcon type="error" title={listError || filterError}
           action={<Button size="small" onClick={() => setReload((value) => value + 1)}>Thử lại</Button>} />
       )}
-      <Table<Employee> rowKey="id" columns={columns} dataSource={result?.items ?? []}
+      <Table<Employee> rowKey="id" dataSource={result?.items ?? []}
         loading={loading || loadingDetails} onChange={handleTableChange} scroll={{ x: 1150 }}
-        rowSelection={{
-          type: 'radio',
-          selectedRowKeys: selected ? [selected.id] : [],
-          getCheckboxProps: (employee) => ({
-            disabled: loading || loadingDetails,
-            'aria-label': `Chọn ${employee.employeeCode} · ${employee.fullName}`,
-          }),
-          onSelect: (employee) => setSelection({ id: employee.id, query }),
-        }}
+        {...selectableTableRows({
+          columns, selectedId: selected?.id, disabled: loading || loadingDetails,
+          rowLabel: (employee) => `${employee.employeeCode} · ${employee.fullName}`,
+          onToggle: ({ id }) => setSelection((current) =>
+            current?.id === id && current.query === query ? undefined : { id, query }),
+        })}
         sortDirections={['ascend', 'descend', 'ascend']}
         locale={{ emptyText: listError ? 'Chưa tải được dữ liệu' : loading ? 'Đang tải…' : 'Không tìm thấy nhân viên' }}
         pagination={{

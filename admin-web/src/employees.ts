@@ -7,6 +7,7 @@ export type Employee = {
   username: string
   departmentId: number | null
   departmentName: string | null
+  positionId: number | null
   positionName: string | null
   roleCode: string | null
   roleName: string | null
@@ -20,11 +21,14 @@ export type EmployeeQuery = {
   pageSize: number
   keyword: string
   departmentId?: number
+  positionId?: number
   roleCode?: string
   isLocked?: boolean
   sortBy: EmployeeSort
   sortDirection: 'asc' | 'desc'
 }
+
+export type EmployeeDetailFilters = Pick<EmployeeQuery, 'departmentId' | 'positionId'>
 
 export type EmployeePage = {
   items: Employee[]

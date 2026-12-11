@@ -41,6 +41,8 @@ dependencies:
   firebase_messaging: ^17.1.0
   flutter_secure_storage: ^11.2.0
   http: ^1.6.0
+  flutter_map: ^8.4.0
+  latlong2: ^0.9.1
 
 dev_dependencies:
   flutter_test:

@@ -40,6 +40,69 @@ class WorkShift {
   final String? address;
 }
 
+enum PunchType { checkIn, checkOut }
+
+class AttendancePunch {
+  const AttendancePunch(this.status, this.checkTime, this.lateMinutes);
+
+  factory AttendancePunch.fromJson(Map<String, dynamic> json) =>
+      AttendancePunch(
+        json['status'] as String,
+        DateTime.parse(json['checkTime'] as String),
+        json['lateMinutes'] as int,
+      );
+
+  final String status;
+  final DateTime checkTime;
+  final int lateMinutes;
+}
+
+class AttendanceShift {
+  AttendanceShift.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      name = json['shiftName'] as String,
+      start = json['startTime'] as String,
+      end = json['endTime'] as String,
+      location = json['locationName'] as String,
+      address = json['address'] as String?,
+      locationLatitude = (json['locationLatitude'] as num).toDouble(),
+      locationLongitude = (json['locationLongitude'] as num).toDouble(),
+      locationRadiusMeters = json['locationRadiusMeters'] as int,
+      checkInOpen = json['checkInOpen'] as bool,
+      checkIn = _readPunch(json['checkIn']),
+      checkOut = _readPunch(json['checkOut']);
+
+  final int id;
+  final String name;
+  final String start;
+  final String end;
+  final String location;
+  final String? address;
+  final double locationLatitude;
+  final double locationLongitude;
+  final int locationRadiusMeters;
+  final bool checkInOpen;
+  AttendancePunch? checkIn;
+  AttendancePunch? checkOut;
+
+  static AttendancePunch? _readPunch(Object? value) => value == null
+      ? null
+      : AttendancePunch.fromJson(value as Map<String, dynamic>);
+}
+
+class AttendanceToday {
+  AttendanceToday.fromJson(Map<String, dynamic> json)
+    : date = json['workDate'] as String,
+      requiresQr = json['requiresQr'] as bool,
+      shifts = (json['shifts'] as List<dynamic>)
+          .map((row) => AttendanceShift.fromJson(row as Map<String, dynamic>))
+          .toList();
+
+  final String date;
+  final bool requiresQr;
+  final List<AttendanceShift> shifts;
+}
+
 class AttendanceApi {
   AttendanceApi({required this._client, required this._endpoint});
 
@@ -62,7 +125,7 @@ class AttendanceApi {
     String method,
     String path, {
     String? access,
-    Map<String, String>? body,
+    Map<String, Object>? body,
     Map<String, String>? query,
   }) async {
     final base = Uri.tryParse(_endpoint);
@@ -89,6 +152,11 @@ class AttendanceApi {
           .then(http.Response.fromStream)
           .timeout(const Duration(seconds: 15));
     } on TimeoutException {
+      if (method == 'POST' && path.startsWith('/api/me/attendance/')) {
+        throw const ApiFailure(
+          'Chưa nhận được xác nhận chấm công. Hãy tải lại để kiểm tra kết quả trước khi thử lại.',
+        );
+      }
       throw const ApiFailure('Máy chủ phản hồi chậm. Hãy thử lại.');
     } on http.ClientException {
       throw const ApiFailure(
@@ -98,12 +166,27 @@ class AttendanceApi {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return response;
     }
+    if (path.startsWith('/api/me/attendance') &&
+        const {400, 404, 409, 422}.contains(response.statusCode)) {
+      String? detail;
+      try {
+        final problem = jsonDecode(utf8.decode(response.bodyBytes));
+        if (problem is Map<String, dynamic> && problem['detail'] is String) {
+          detail = problem['detail'] as String;
+        }
+      } on FormatException {
+        // A proxy or older backend may return a response without a JSON body.
+      }
+      if (detail != null && detail.isNotEmpty) {
+        throw ApiFailure(detail, status: response.statusCode);
+      }
+    }
     final message = switch (response.statusCode) {
       401 =>
         path == '/api/auth/login'
             ? 'Tên đăng nhập hoặc mật khẩu không đúng.'
             : 'Phiên đăng nhập đã hết hạn.',
-      403 => 'Bạn không có quyền xem lịch làm việc.',
+      403 => 'Tài khoản không có quyền sử dụng chức năng này.',
       423 => 'Tài khoản đang bị khóa. Vui lòng liên hệ quản trị viên.',
       _ => 'Máy chủ không thể xử lý yêu cầu. Hãy thử lại.',
     };
@@ -145,7 +228,7 @@ class AttendanceApi {
         final data = json as Map<String, dynamic>;
         if (data['role'] != 'EMPLOYEE') {
           throw const ApiFailure(
-            'Ứng dụng lịch làm việc dành cho tài khoản Nhân viên.',
+            'Ứng dụng dành cho tài khoản Nhân viên.',
             status: 403,
           );
         }
@@ -166,6 +249,35 @@ class AttendanceApi {
     (json) => (json as List<dynamic>)
         .map((row) => WorkShift.fromJson(row as Map<String, dynamic>))
         .toList(),
+  );
+
+  Future<AttendanceToday> attendanceToday(String access) async => _decode(
+    await _request('GET', '/api/me/attendance', access: access),
+    (json) => AttendanceToday.fromJson(json as Map<String, dynamic>),
+  );
+
+  Future<AttendancePunch> punch(
+    String access,
+    int assignmentId,
+    PunchType type, {
+    required double latitude,
+    required double longitude,
+    required bool isMocked,
+    String? qrCode,
+  }) async => _decode(
+    await _request(
+      'POST',
+      '/api/me/attendance/$assignmentId',
+      access: access,
+      body: {
+        'checkType': type == PunchType.checkIn ? 'IN' : 'OUT',
+        'latitude': latitude,
+        'longitude': longitude,
+        'isMockLocation': isMocked,
+        'qrCode': ?qrCode,
+      },
+    ),
+    (json) => AttendancePunch.fromJson(json as Map<String, dynamic>),
   );
 
   Future<void> logout(String token) async {
@@ -214,13 +326,37 @@ class AttendanceSession {
     }
   }
 
-  Future<List<WorkShift>> schedule(String from, String to) async {
+  Future<List<WorkShift>> schedule(String from, String to) =>
+      _authorized((access) => api.schedule(access, from, to));
+
+  Future<AttendanceToday> attendanceToday() => _authorized(api.attendanceToday);
+
+  Future<AttendancePunch> punch(
+    int assignmentId,
+    PunchType type, {
+    required double latitude,
+    required double longitude,
+    required bool isMocked,
+    String? qrCode,
+  }) => _authorized(
+    (access) => api.punch(
+      access,
+      assignmentId,
+      type,
+      latitude: latitude,
+      longitude: longitude,
+      isMocked: isMocked,
+      qrCode: qrCode,
+    ),
+  );
+
+  Future<T> _authorized<T>(Future<T> Function(String access) request) async {
     final tokens = _current;
     if (tokens == null) {
       throw const ApiFailure('Phiên đăng nhập đã hết hạn.', status: 401);
     }
     try {
-      return await api.schedule(tokens.access, from, to);
+      return await request(tokens.access);
     } on ApiFailure catch (error) {
       if (error.status != 401) rethrow;
     }
@@ -228,7 +364,7 @@ class AttendanceSession {
     try {
       final fresh = await api.refresh(tokens.refresh);
       await _store(fresh);
-      return await api.schedule(fresh.access, from, to);
+      return await request(fresh.access);
     } on ApiFailure catch (error) {
       if (error.status == 401 || error.status == 403) await signOut();
       rethrow;

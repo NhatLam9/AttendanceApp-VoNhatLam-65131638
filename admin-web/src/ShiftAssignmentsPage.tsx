@@ -1,12 +1,18 @@
-import { useEffect, useState } from 'react'
-import { Alert, Button, Card, Form, Input, Select, Space, Table, Typography } from 'antd'
+import { useEffect, useRef, useState } from 'react'
+import { Alert, Button, Card, Checkbox, Dropdown, Form, Input, Modal, Segmented, Select, Space, Table, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import ShiftAssignmentDialog from './ShiftAssignmentDialog'
-import { assignmentError, currentDateRange, listAssignmentOptions, listAssignments, validAssignmentRange } from './shiftAssignments'
-import type { Assignment, AssignmentFilters, AssignmentOptions, AssignmentPage, AssignmentQuery, DateRange } from './shiftAssignments'
+import ShiftAssignmentWeek from './ShiftAssignmentWeek'
+import { addDays, assignmentError, currentDateRange, listAssignmentOptions, listAssignments, listAssignmentWeek,
+  removeAssignment, todayInVietnam, validAssignmentRange, weekRange } from './shiftAssignments'
+import type { Assignment, AssignmentDetailFilters, AssignmentFilters, AssignmentOptions, AssignmentPage, AssignmentQuery, DateRange } from './shiftAssignments'
+
+function displayDate(date: string) {
+  return date.split('-').reverse().join('/')
+}
 
 const columns: TableColumnsType<Assignment> = [
-  { title: 'Ngày làm', dataIndex: 'workDate', width: 115, render: (date: string) => date.split('-').reverse().join('/') },
+  { title: 'Ngày làm', dataIndex: 'workDate', width: 115, render: displayDate },
   { title: 'Mã NV', dataIndex: 'employeeCode', width: 110 },
   { title: 'Họ và tên', dataIndex: 'employeeName', width: 195 },
   { title: 'Phòng ban', dataIndex: 'departmentName', width: 165, render: (name: string | null) => name ?? '—' },
@@ -15,12 +21,20 @@ const columns: TableColumnsType<Assignment> = [
   { title: 'Điểm chấm công', dataIndex: 'locationName' },
 ]
 
-export default function ShiftAssignmentsPage({ accessToken }: { accessToken: string }) {
+export default function ShiftAssignmentsPage({ accessToken, initialFilters }: { accessToken: string; initialFilters?: AssignmentDetailFilters }) {
   const [form] = Form.useForm<AssignmentFilters>()
-  const [query, setQuery] = useState<AssignmentQuery>(() => ({ ...currentDateRange('month'), page: 1, pageSize: 20 }))
+  const [initialValues] = useState<AssignmentFilters>(() => ({ ...currentDateRange('month'), ...initialFilters }))
+  const [query, setQuery] = useState<AssignmentQuery>(() => ({ ...initialValues, page: 1, pageSize: 20 }))
   const [reload, setReload] = useState(0)
-  const [creating, setCreating] = useState(false)
+  const [view, setView] = useState<'list' | 'week'>('list')
+  const [createDate, setCreateDate] = useState<string>()
+  const [editTarget, setEditTarget] = useState<Assignment>()
   const [notice, setNotice] = useState('')
+  const [selectedId, setSelectedId] = useState<number>()
+  const [deleteTarget, setDeleteTarget] = useState<Assignment>()
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+  const deletePending = useRef(false)
   const [optionResult, setOptionResult] = useState<{ token: string; reload: number; data?: AssignmentOptions; error?: string }>()
   const [result, setResult] = useState<{
     query: AssignmentQuery; token: string; reload: number; data?: AssignmentPage; error?: string
@@ -28,6 +42,7 @@ export default function ShiftAssignmentsPage({ accessToken }: { accessToken: str
 
   const loading = result?.query !== query || result.token !== accessToken || result.reload !== reload
   const listError = loading ? undefined : result.error
+  const selected = loading ? undefined : result.data?.items.find((row) => row.id === selectedId)
   const options = optionResult?.data
   const optionError = optionResult?.token === accessToken && optionResult.reload === reload ? optionResult.error : undefined
   const canCreate = Boolean(options?.shifts.length && options.locations.length)
@@ -48,7 +63,8 @@ export default function ShiftAssignmentsPage({ accessToken }: { accessToken: str
 
   useEffect(() => {
     const controller = new AbortController()
-    listAssignments(accessToken, query, controller.signal)
+    const load = view === 'week' ? listAssignmentWeek : listAssignments
+    load(accessToken, query, controller.signal)
       .then((data) => {
         if (!controller.signal.aborted) setResult({ data, query, token: accessToken, reload })
       })
@@ -57,10 +73,13 @@ export default function ShiftAssignmentsPage({ accessToken }: { accessToken: str
         if (!controller.signal.aborted) setResult({ error: message, query, token: accessToken, reload })
       })
     return () => controller.abort()
-  }, [accessToken, query, reload])
+  }, [accessToken, query, reload, view])
 
   function applyFilters(filters: AssignmentFilters) {
-    setQuery((current) => ({ ...filters, keyword: filters.keyword?.trim(), page: 1, pageSize: current.pageSize }))
+    setSelectedId(undefined)
+    const range = view === 'week' ? weekRange(filters.from) : { from: filters.from, to: filters.to }
+    if (view === 'week') form.setFieldsValue(range)
+    setQuery((current) => ({ ...filters, ...range, keyword: filters.keyword?.trim(), page: 1, pageSize: current.pageSize }))
   }
 
   function changePeriod(period: 'week' | 'month') {
@@ -68,31 +87,116 @@ export default function ShiftAssignmentsPage({ accessToken }: { accessToken: str
     form.submit()
   }
 
+  function beginCreate(date = todayInVietnam()) {
+    if (!canCreate) return
+    setNotice('')
+    setCreateDate(date)
+  }
+
   function saved(range: DateRange, count: number) {
-    setCreating(false)
+    setCreateDate(undefined)
     setNotice(`Đã lưu ${count} lượt phân ca.`)
-    const filters = { ...range, keyword: '', departmentId: undefined, shiftId: undefined }
+    const filters = { ...range, keyword: '', departmentId: undefined, shiftId: undefined, locationId: undefined }
     form.setFieldsValue(filters)
     applyFilters(filters)
+  }
+
+  function changeView(next: 'list' | 'week') {
+    const today = todayInVietnam()
+    const anchor = today >= query.from && today <= query.to ? today : query.from
+    const range = next === 'week' ? weekRange(anchor) : { from: query.from, to: query.to }
+    setView(next)
+    setSelectedId(undefined)
+    form.setFieldsValue(range)
+    setQuery((current) => ({ ...current, ...range, page: 1 }))
+  }
+
+  function moveWeek(step: number) {
+    const range = weekRange(addDays(query.from, step * 7))
+    setSelectedId(undefined)
+    form.setFieldsValue(range)
+    setQuery((current) => ({ ...current, ...range, page: 1 }))
+  }
+
+  function toggleSelection(row: Assignment) {
+    if (!loading) setSelectedId((current) => current === row.id ? undefined : row.id)
+  }
+
+  function edited(range: DateRange) {
+    setEditTarget(undefined)
+    setNotice('Đã cập nhật lượt phân ca.')
+    const visibleRange = view === 'week'
+      ? weekRange(range.from)
+      : range.from < query.from || range.from > query.to ? range : { from: query.from, to: query.to }
+    form.setFieldsValue(visibleRange)
+    setSelectedId(undefined)
+    setQuery((current) => ({ ...current, ...visibleRange, page: 1 }))
+    setReload((value) => value + 1)
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget || deletePending.current) return
+    deletePending.current = true
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      await removeAssignment(accessToken, deleteTarget.id)
+      setDeleteTarget(undefined)
+      setSelectedId(undefined)
+      setNotice(`Đã xóa ca ${deleteTarget.shiftName} ngày ${displayDate(deleteTarget.workDate)} của ${deleteTarget.employeeCode}.`)
+      if (result?.data?.items.length === 1 && query.page > 1) {
+        setQuery((current) => ({ ...current, page: current.page - 1 }))
+      }
+      setReload((value) => value + 1)
+    } catch (failure) {
+      setDeleteError(await assignmentError(failure, 'Không thể xóa lượt phân ca. Vui lòng thử lại.'))
+    } finally {
+      deletePending.current = false
+      setDeleting(false)
+    }
   }
 
   return (
     <Card>
       <div className="catalog-heading">
         <Typography.Title id="screen-title" level={1}>Phân ca làm việc</Typography.Title>
-        <Button type="primary" disabled={!canCreate} onClick={() => { setNotice(''); setCreating(true) }}>
-          Thêm phân ca
-        </Button>
+        <Space wrap size={[12, 8]}>
+          <Typography.Text type="secondary" aria-live="polite">
+            {selected
+              ? `${selected.employeeCode} · ${selected.shiftName} · ${displayDate(selected.workDate)}`
+              : 'Chọn một lượt phân ca để thao tác'}
+          </Typography.Text>
+          <Dropdown trigger={['click']} disabled={!selected} menu={{
+            items: [
+              { key: 'edit', label: 'Sửa lượt phân ca', disabled: !canCreate },
+              { key: 'remove', label: 'Xóa lượt phân ca', danger: true },
+            ],
+            onClick: ({ key }) => {
+              if (!selected) return
+              setNotice('')
+              if (key === 'edit') setEditTarget(selected)
+              if (key === 'remove') {
+                setDeleteError('')
+                setDeleteTarget(selected)
+              }
+            },
+          }}>
+            <Button disabled={!selected} aria-haspopup="menu">Thao tác</Button>
+          </Dropdown>
+          <Button type="primary" disabled={!canCreate} onClick={() => beginCreate()}>
+            Thêm phân ca
+          </Button>
+        </Space>
       </div>
       {options && !canCreate && <Alert className="portal-alert" type="info" showIcon
         title="Cần có ca làm việc và điểm chấm công trước khi phân ca." />}
       <Form name="shiftAssignmentFilters" form={form} layout="vertical"
-        initialValues={currentDateRange('month')} onFinish={applyFilters}>
+        initialValues={initialValues} onFinish={applyFilters}>
         <div className="assignment-filters">
-          <Form.Item name="from" label="Từ ngày" rules={[{ required: true, message: 'Chọn ngày bắt đầu.' }]}>
+          <Form.Item name="from" label={view === 'week' ? "Tuần chứa ngày" : "Từ ngày"} rules={[{ required: true, message: 'Chọn ngày bắt đầu.' }]}>
             <Input type="date" />
           </Form.Item>
-          <Form.Item name="to" label="Đến ngày" dependencies={['from']} rules={[
+          <Form.Item name="to" label="Đến ngày" hidden={view === 'week'} dependencies={['from']} rules={view === 'week' ? [] : [
             { required: true, message: 'Chọn ngày kết thúc.' },
             ({ getFieldValue }) => ({ validator: (_, value) => !value || !getFieldValue('from') ||
               validAssignmentRange(getFieldValue('from'), value)
@@ -108,6 +212,10 @@ export default function ShiftAssignmentsPage({ accessToken }: { accessToken: str
             <Select aria-label="Ca làm việc" allowClear placeholder="Tất cả ca"
               options={options?.shifts.map(({ id, code, name }) => ({ value: id, label: `${code} · ${name}` }))} />
           </Form.Item>
+          <Form.Item name="locationId" label="Điểm chấm công">
+            <Select aria-label="Điểm chấm công" allowClear placeholder="Tất cả điểm"
+              options={options?.locations.map(({ id, name }) => ({ value: id, label: name }))} />
+          </Form.Item>
           <Form.Item name="keyword" label="Tìm nhân viên">
             <Input allowClear maxLength={150} placeholder="Nhập mã hoặc họ tên" />
           </Form.Item>
@@ -115,26 +223,68 @@ export default function ShiftAssignmentsPage({ accessToken }: { accessToken: str
         <Space wrap className="assignment-period">
           <Button htmlType="submit" type="primary">Áp dụng bộ lọc</Button>
           <Button onClick={() => changePeriod('week')}>Tuần này</Button>
-          <Button onClick={() => changePeriod('month')}>Tháng này</Button>
-          <Button onClick={() => { form.resetFields(); form.submit() }}>Xóa bộ lọc</Button>
+          {view === 'list' && <Button onClick={() => changePeriod('month')}>Tháng này</Button>}
+          <Button onClick={() => {
+            form.resetFields()
+            form.setFieldsValue({
+              ...currentDateRange(view === 'week' ? 'week' : 'month'),
+              departmentId: undefined, shiftId: undefined, locationId: undefined, keyword: '',
+            })
+            form.submit()
+          }}>Xóa bộ lọc</Button>
         </Space>
       </Form>
       {notice && <Alert className="portal-alert" type="success" showIcon closable title={notice} onClose={() => setNotice('')} />}
       {error && <Alert className="portal-alert" type="error" showIcon title={error}
         action={<Button size="small" onClick={() => setReload((value) => value + 1)}>Thử lại</Button>} />}
-      <Table<Assignment> rowKey="id" columns={columns} dataSource={result?.data?.items ?? []}
-        loading={loading} scroll={{ x: 1050 }}
+      <div className="assignment-view-bar">
+        <Segmented aria-label="Chế độ xem" value={view} onChange={changeView}
+          options={[{ value: 'list', label: 'Danh sách' }, { value: 'week', label: 'Lịch tuần' }]} />
+        {view === 'week' && <Space wrap>
+          <Button onClick={() => moveWeek(-1)}>Tuần trước</Button>
+          <Typography.Text strong>{displayDate(query.from)} – {displayDate(query.to)}</Typography.Text>
+          <Button onClick={() => moveWeek(1)}>Tuần sau</Button>
+        </Space>}
+      </div>
+      {view === 'week' ? <ShiftAssignmentWeek from={query.from} loading={loading}
+        rows={loading ? [] : result.data?.items ?? []} failed={Boolean(listError)}
+        selectedId={selectedId} onToggle={toggleSelection} onCreate={canCreate ? beginCreate : undefined} />
+        : <Table<Assignment> rowKey="id" columns={[{
+          title: <span className="assignment-visually-hidden">Chọn</span>,
+          key: 'select', width: 52, align: 'center',
+          render: (_, row) => <span onClick={(event) => event.stopPropagation()}>
+            <Checkbox checked={selected?.id === row.id} disabled={loading}
+              aria-label={`Chọn ca ${row.shiftName} ngày ${displayDate(row.workDate)} của ${row.employeeCode}`}
+              onChange={() => toggleSelection(row)} />
+          </span>,
+        }, ...columns]} dataSource={loading ? [] : result.data?.items ?? []}
+        loading={loading} scroll={{ x: 1090 }}
+        rowClassName={(row) => selected?.id === row.id ? 'ant-table-row-selected assignment-row' : 'assignment-row'}
+        onRow={(row) => ({ onClick: () => toggleSelection(row) })}
         locale={{ emptyText: listError ? 'Chưa tải được lịch phân ca' : loading ? 'Đang tải…' : 'Chưa có lượt phân ca' }}
         pagination={{
           current: query.page, pageSize: query.pageSize, total: result?.data?.total ?? 0,
           showTotal: (total) => `${total} lượt phân ca`,
           showSizeChanger: true, pageSizeOptions: [5, 10, 20, 50, 100],
-          onChange: (page, pageSize) => setQuery((current) => ({
-            ...current, page: current.pageSize === pageSize ? page : 1, pageSize,
-          })),
-        }} />
-      {creating && options && <ShiftAssignmentDialog accessToken={accessToken} options={options}
-        onCancel={() => setCreating(false)} onSaved={saved} />}
+          onChange: (page, pageSize) => {
+            setSelectedId(undefined)
+            setQuery((current) => ({ ...current, page: current.pageSize === pageSize ? page : 1, pageSize }))
+          },
+        }} />}
+      {deleteTarget && <Modal open title="Xóa lượt phân ca" okText="Xóa lượt phân ca" cancelText="Hủy"
+        okButtonProps={{ danger: true }} cancelButtonProps={{ disabled: deleting }} confirmLoading={deleting}
+        closable={!deleting} keyboard={!deleting} onOk={confirmDelete}
+        onCancel={() => { if (!deletePending.current) setDeleteTarget(undefined) }}>
+        <Typography.Paragraph>
+          Xóa <strong>{deleteTarget.shiftName}</strong> ngày <strong>{displayDate(deleteTarget.workDate)}</strong>
+          {' của '}{deleteTarget.employeeName} ({deleteTarget.employeeCode}) tại {deleteTarget.locationName}?
+        </Typography.Paragraph>
+        {deleteError && <Alert type="error" showIcon title={deleteError} />}
+      </Modal>}
+      {editTarget && options && <ShiftAssignmentDialog accessToken={accessToken} options={options}
+        assignment={editTarget} onCancel={() => setEditTarget(undefined)} onSaved={edited} />}
+      {createDate && options && <ShiftAssignmentDialog accessToken={accessToken} options={options}
+        defaultDate={createDate} onCancel={() => setCreateDate(undefined)} onSaved={saved} />}
     </Card>
   )
 }

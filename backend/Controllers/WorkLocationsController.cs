@@ -1,7 +1,9 @@
 using System.ComponentModel.DataAnnotations;
+using System.Data;
 using System.Security.Cryptography;
 using AttendanceApp.Data;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace AttendanceApp.Controllers;
@@ -18,7 +20,7 @@ public sealed class WorkLocationsController(AttendanceDbContext db)
         var locations = Db.Database.SqlQueryRaw<WorkLocationItem>("""
             SELECT l.id AS Id, l.location_name AS Name, l.address AS Address, l.latitude AS Latitude,
                    l.longitude AS Longitude, l.radius_m AS RadiusM, l.wifi_ssid AS WifiSsid, l.wifi_bssid AS WifiBssid,
-                   (SELECT COUNT(*) FROM dbo.shift_assignments AS a WHERE a.work_location_id = l.id) AS AssignmentCount
+                   (SELECT COUNT(*) FROM dbo.shift_assignments AS a WHERE a.work_location_id = l.id AND a.deleted = 0) AS AssignmentCount
             FROM dbo.work_locations AS l WHERE l.deleted = 0
             """);
         if (!string.IsNullOrEmpty(keyword))
@@ -32,7 +34,7 @@ public sealed class WorkLocationsController(AttendanceDbContext db)
         return $"""
             INSERT INTO dbo.work_locations (location_name, address, latitude, longitude, radius_m,
                                             wifi_ssid, wifi_bssid, qr_secret, created_user, updated_user)
-            VALUES ({input.Name.Trim()}, {OptionalText(input.Address)}, {Rounded(input.Latitude)}, {Rounded(input.Longitude)},
+            VALUES ({input.Name.Trim()}, {OptionalText(input.Address)}, {Coordinate("@latitude", input.Latitude)}, {Coordinate("@longitude", input.Longitude)},
                     {input.RadiusM}, {OptionalText(input.WifiSsid)}, {OptionalText(input.WifiBssid)}, {secret}, {actor}, {actor})
             """;
     }
@@ -40,7 +42,7 @@ public sealed class WorkLocationsController(AttendanceDbContext db)
     protected override FormattableString Edit(long id, WorkLocationInput input, long actor) => $"""
         UPDATE dbo.work_locations
         SET location_name = {input.Name.Trim()}, address = {OptionalText(input.Address)},
-            latitude = {Rounded(input.Latitude)}, longitude = {Rounded(input.Longitude)}, radius_m = {input.RadiusM},
+            latitude = {Coordinate("@latitude", input.Latitude)}, longitude = {Coordinate("@longitude", input.Longitude)}, radius_m = {input.RadiusM},
             wifi_ssid = {OptionalText(input.WifiSsid)}, wifi_bssid = {OptionalText(input.WifiBssid)},
             updated_user = {actor}, updated_date = SYSUTCDATETIME()
         WHERE id = {id} AND deleted = 0
@@ -55,8 +57,13 @@ public sealed class WorkLocationsController(AttendanceDbContext db)
     protected override FormattableString FindActive(long id) =>
         $"SELECT id AS [Value] FROM dbo.work_locations WHERE id = {id} AND deleted = 0";
 
-    private static decimal Rounded(decimal? coordinate) =>
-        Math.Round(coordinate.GetValueOrDefault(), 6, MidpointRounding.AwayFromZero);
+    private static SqlParameter Coordinate(string name, decimal? coordinate) =>
+        new(name, SqlDbType.Decimal)
+        {
+            Precision = 9,
+            Scale = 6,
+            Value = Math.Round(coordinate.GetValueOrDefault(), 6, MidpointRounding.AwayFromZero)
+        };
 
     private static string? OptionalText(string? value) =>
         value?.Trim() is { Length: > 0 } text ? text : null;

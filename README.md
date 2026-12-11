@@ -42,7 +42,13 @@ Cài Flutter SDK 3.50.2 và công cụ Android của Android Studio, sau đó ch
 ```cmd
 cd mobile
 flutter pub get
-flutter run
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:5175
 ```
 
-Để bật FCM, liên kết ứng dụng với dự án Firebase của bạn bằng `flutterfire configure` và khởi tạo Firebase trong ứng dụng. Khi cấu hình iOS, bổ sung APNs trong Firebase và kiểm thử trên macOS. Các thư viện GPS, QR, bản đồ, xuất PDF/Excel và thông báo đã được khai báo để tích hợp khi làm các màn hình và API tương ứng. Chính sách CSDL giữ nguyên theo đề tài với xóa mềm, năm trường log và các tham chiếu logic giữa bảng.
+Lệnh trên dùng cho máy ảo Android với backend đang chạy trên cùng máy tính. Đăng nhập bằng tài khoản Nhân viên rồi chọn **Chấm công** trên màn hình **Lịch làm việc**. Tài khoản cần có ca hôm nay và đứng trong bán kính của điểm chấm công được phân. Ca dùng ngày, giờ Việt Nam. Nhân viên có thể chấm công vào trước khi ca kết thúc và chấm công ra sau lượt vào trong cùng ngày.
+
+Chọn **Lấy vị trí** để xem vị trí vừa đo, khoảng cách đến điểm được phân và bán kính cho phép. Bản đồ nền OpenStreetMap cần kết nối mạng. Khi nhấn **Chấm công vào** hoặc **Chấm công ra**, ứng dụng lấy vị trí mới và backend kiểm tra vùng trước khi lưu.
+
+Chấm công mặc định dùng GPS. Khi có màn hình phát mã QR theo UC17, có thể đặt `Attendance__RequireQr=true` cho backend để yêu cầu thêm mã QR động. Mã có định dạng `v1.<locationId>.<issuedAtUnixMs>.<hmacHex>` và hết hạn sau 30 giây. Chữ ký HMAC-SHA256 dùng 32 byte giải mã từ `qr_secret` của điểm chấm công để ký ba trường đầu, gồm các dấu chấm, dưới dạng ASCII.
+
+Để bật FCM, liên kết ứng dụng với dự án Firebase của bạn bằng `flutterfire configure` và khởi tạo Firebase trong ứng dụng. Khi cấu hình iOS, bổ sung APNs trong Firebase và kiểm thử trên macOS. Chính sách CSDL giữ nguyên theo đề tài với xóa mềm, năm trường log và các tham chiếu logic giữa bảng.

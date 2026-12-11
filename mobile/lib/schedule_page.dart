@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'attendance_api.dart';
+import 'clock_page.dart';
 
 enum SchedulePeriod { week, month }
 
@@ -93,6 +94,17 @@ class _SchedulePageState extends State<SchedulePage> {
     _load();
   }
 
+  Future<void> _openAttendance() async {
+    final expired = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (context) => ClockPage(session: widget.session),
+      ),
+    );
+    if (mounted && expired == true) {
+      widget.onSignedOut('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+    }
+  }
+
   Future<void> _logout() async {
     setState(() => _signingOut = true);
     try {
@@ -126,6 +138,10 @@ class _SchedulePageState extends State<SchedulePage> {
       appBar: AppBar(
         title: const Text('Lịch làm việc'),
         actions: [
+          TextButton(
+            onPressed: busy ? null : _openAttendance,
+            child: const Text('Chấm công'),
+          ),
           IconButton(
             onPressed: busy ? null : _logout,
             tooltip: 'Đăng xuất',

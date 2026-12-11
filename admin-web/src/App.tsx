@@ -1,5 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Descriptions, Form, Input, Tag, Typography } from 'antd'
+import { accountRoute, adminRouteHash, readAdminRoute, routeForRole } from './adminRoute'
+import type { AdminRoute } from './adminRoute'
+import type { CatalogDetailKind } from './catalog'
 import { ApiError } from './api'
 import { getProfile, login, logout, refresh } from './auth'
 import type { Credentials, Profile, Tokens } from './auth'
@@ -22,11 +25,33 @@ function createSession(profile: Profile, tokens: Tokens, issuedAt = Date.now()):
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
-  const [section, setSection] = useState<'account' | 'employees' | 'catalog' | 'configuration' | 'assignments'>('account')
+  const [route, setRoute] = useState(readAdminRoute)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const signingOut = useRef(false)
   const refreshing = useRef<Promise<Session> | null>(null)
+
+  useEffect(() => {
+    function syncRoute() {
+      const next = readAdminRoute()
+      setRoute((current) => adminRouteHash(current) === adminRouteHash(next) ? current : next)
+    }
+
+    window.addEventListener('popstate', syncRoute)
+    window.addEventListener('hashchange', syncRoute)
+    return () => {
+      window.removeEventListener('popstate', syncRoute)
+      window.removeEventListener('hashchange', syncRoute)
+    }
+  }, [])
+
+  function navigate(next: AdminRoute, replace = false) {
+    const hash = adminRouteHash(next)
+    if (window.location.hash === hash) return
+    if (replace) window.history.replaceState(null, '', hash)
+    else window.history.pushState(null, '', hash)
+    setRoute(next)
+  }
 
   useEffect(() => {
     if (!session || busy) return
@@ -73,7 +98,7 @@ export default function App() {
         setError('Tài khoản này không có quyền truy cập Web Admin.')
         return
       }
-      setSection('account')
+      navigate(routeForRole(readAdminRoute(), profile.role.toUpperCase() === 'ADMIN'), true)
       setSession(createSession(profile, tokens, issuedAt))
     } catch (e) {
       if (tokens) await logout(tokens.refreshToken).catch(() => undefined)
@@ -106,7 +131,7 @@ export default function App() {
       if (pending) current = await pending.catch(() => session)
       await logout(current.tokens.refreshToken)
       setSession(null)
-      setSection('account')
+      navigate(accountRoute, true)
     } catch {
       setSession(current)
       setError('Không thể đăng xuất. Vui lòng thử lại.')
@@ -116,7 +141,18 @@ export default function App() {
     }
   }
 
+  function openCatalogDetails(kind: CatalogDetailKind, id: number) {
+    if (kind === 'departments' || kind === 'positions') {
+      navigate({ section: 'employees', filters: kind === 'departments' ? { departmentId: id } : { positionId: id } })
+    } else {
+      navigate({ section: 'assignments', filters: kind === 'shifts' ? { shiftId: id } : { locationId: id } })
+    }
+  }
+
   const canManage = session?.profile.role.toUpperCase() === 'ADMIN'
+  const current = routeForRole(route, canManage)
+  const { section } = current
+  const pageKey = adminRouteHash(current)
   const showAssignments = section === 'assignments'
 
   return (
@@ -126,31 +162,33 @@ export default function App() {
         {session && (
           <nav className="portal-nav" aria-label="Điều hướng quản trị">
             <Button type={section === 'account' ? 'primary' : 'text'} aria-current={section === 'account' ? 'page' : undefined}
-              disabled={busy} onClick={() => setSection('account')}>Tài khoản</Button>
+              disabled={busy} onClick={() => navigate(accountRoute)}>Tài khoản</Button>
             {canManage && <>
               <Button type={section === 'employees' ? 'primary' : 'text'} aria-current={section === 'employees' ? 'page' : undefined}
-                disabled={busy} onClick={() => setSection('employees')}>Nhân sự</Button>
+                disabled={busy} onClick={() => { if (section !== 'employees') navigate({ section: 'employees' }) }}>Nhân sự</Button>
               <Button type={section === 'catalog' ? 'primary' : 'text'} aria-current={section === 'catalog' ? 'page' : undefined}
-                disabled={busy} onClick={() => setSection('catalog')}>Danh mục</Button>
+                disabled={busy} onClick={() => { if (section !== 'catalog') navigate({ section: 'catalog', kind: 'departments' }) }}>Danh mục</Button>
               <Button type={section === 'configuration' ? 'primary' : 'text'} aria-current={section === 'configuration' ? 'page' : undefined}
-                disabled={busy} onClick={() => setSection('configuration')}>Cấu hình</Button>
+                disabled={busy} onClick={() => { if (section !== 'configuration') navigate({ section: 'configuration', kind: 'shifts' }) }}>Cấu hình</Button>
             </>}
             <Button type={showAssignments ? 'primary' : 'text'} aria-current={showAssignments ? 'page' : undefined}
-              disabled={busy} onClick={() => setSection('assignments')}>Phân ca</Button>
+              disabled={busy} onClick={() => { if (section !== 'assignments') navigate({ section: 'assignments' }) }}>Phân ca</Button>
           </nav>
         )}
         {session && <Button className="portal-sign-out" loading={busy} onClick={handleLogout}>Đăng xuất</Button>}
       </header>
-      {session && (showAssignments || (canManage && section !== 'account')) ? (
+      {session && section !== 'account' ? (
         <section className="employees-content" aria-labelledby="screen-title">
           {error && <Alert className="portal-alert" type="error" title={error} showIcon role="alert" />}
           <Suspense fallback={<p role="status">Đang tải trang…</p>}>
-            {showAssignments
-              ? <ShiftAssignmentsPage accessToken={session.tokens.accessToken} />
+            {section === 'assignments'
+              ? <ShiftAssignmentsPage key={pageKey} accessToken={session.tokens.accessToken} initialFilters={current.filters} />
               : section === 'employees'
-              ? <EmployeesPage accessToken={session.tokens.accessToken} currentEmployeeId={session.profile.employeeId}
-                  onSessionRevoked={() => { setSession(null); setSection('account') }} />
-              : <CatalogPage key={section} accessToken={session.tokens.accessToken} configuration={section === 'configuration'} />}
+              ? <EmployeesPage key={pageKey} accessToken={session.tokens.accessToken} currentEmployeeId={session.profile.employeeId}
+                  initialFilters={current.filters}
+                  onSessionRevoked={() => { setSession(null); navigate(accountRoute, true) }} />
+              : <CatalogPage accessToken={session.tokens.accessToken} route={current}
+                  onNavigate={navigate} onDetails={openCatalogDetails} />}
           </Suspense>
         </section>
       ) : (

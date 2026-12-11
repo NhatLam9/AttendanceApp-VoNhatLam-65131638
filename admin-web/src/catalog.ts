@@ -10,6 +10,8 @@ export const employeeCatalogs = {
 
 export type CatalogKind = keyof typeof employeeCatalogs
 
+export type CatalogDetailKind = Exclude<CatalogKind, 'request-types'>
+
 export type CatalogInput = {
   code?: string
   name: string

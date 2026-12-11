@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:attendance_mobile/attendance_api.dart';
 import 'package:attendance_mobile/main.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -59,6 +61,42 @@ void main() {
                 'address': 'Nha Trang',
               },
             ]);
+          case '/api/me/attendance':
+            expect(request.headers['Authorization'], 'Bearer access-2');
+            return jsonResponse({
+              'workDate': '2026-12-09',
+              'requiresQr': false,
+              'shifts': [
+                {
+                  'id': 12,
+                  'shiftName': 'Ca hành chính',
+                  'startTime': '08:00:00',
+                  'endTime': '17:00:00',
+                  'locationName': 'Văn phòng chính',
+                  'address': 'Nha Trang',
+                  'locationLatitude': 10.776889,
+                  'locationLongitude': 106.700806,
+                  'locationRadiusMeters': 100,
+                  'checkInOpen': true,
+                  'checkIn': {
+                    'status': 'Late',
+                    'checkTime': '2026-12-09T01:15:00Z',
+                    'lateMinutes': 15,
+                  },
+                },
+                {
+                  'id': 15,
+                  'shiftName': 'Ca tối',
+                  'startTime': '18:00:00',
+                  'endTime': '21:00:00',
+                  'locationName': 'Chi nhánh',
+                  'locationLatitude': 12.24,
+                  'locationLongitude': 109.19,
+                  'locationRadiusMeters': 75,
+                  'checkInOpen': true,
+                },
+              ],
+            });
           case '/api/auth/logout':
             expect(jsonDecode(request.body)['refreshToken'], 'refresh-2');
             return http.Response('', 204);
@@ -91,9 +129,143 @@ void main() {
     final monthTo = DateTime.parse(monthQuery['to']!);
     expect(monthFrom.day, 1);
     expect(monthTo, DateTime(monthFrom.year, monthFrom.month + 1, 0));
+    await tester.tap(find.text('Chấm công'));
+    await tester.pumpAndSettle();
+    expect(find.text('Vào 08:15 · Đi muộn (15 phút)'), findsOneWidget);
+    expect(find.text('Chấm công vào'), findsNothing);
+    expect(find.text('Chấm công ra'), findsOneWidget);
+    expect(find.text('Vị trí chấm công'), findsOneWidget);
+    const geolocator = MethodChannel('flutter.baseflow.com/geolocator');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final permission = Completer<int>();
+    var permissionGranted = false;
+    var latitude = 10.778889;
+    messenger.setMockMethodCallHandler(geolocator, (call) async {
+      switch (call.method) {
+        case 'isLocationServiceEnabled':
+          return true;
+        case 'checkPermission':
+          return permissionGranted ? 2 : 0;
+        case 'getCurrentPosition':
+          return {
+            'latitude': latitude,
+            'longitude': 106.700806,
+            'accuracy': 7.0,
+            'timestamp': DateTime.utc(
+              2026,
+              12,
+              9,
+              1,
+              20,
+            ).millisecondsSinceEpoch,
+          };
+        case 'requestPermission':
+          return permission.future;
+        default:
+          throw StateError('Unexpected location call ${call.method}');
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(geolocator, null));
+
+    await tester.tap(find.text('Chấm công ra'));
+    await tester.pump();
+    expect(find.text('Đang chờ bạn cấp quyền vị trí…'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 26));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Chưa nhận được quyền vị trí'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Chấm công ra'),
+          )
+          .onPressed,
+      isNotNull,
+    );
+
+    permission.complete(2);
+    await tester.pump();
+    expect(
+      requests.where((r) => r.url.path == '/api/me/attendance/12'),
+      isEmpty,
+    );
+
+    permissionGranted = true;
+    await tester.ensureVisible(find.text('Lấy vị trí'));
+    await tester.tap(find.text('Lấy vị trí'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Ngoài vùng chấm công'));
+    expect(find.text('Cách điểm 222 m · Bán kính 100 m'), findsOneWidget);
+
+    latitude = 10.776889;
+    await tester.ensureVisible(find.text('Lấy lại vị trí'));
+    await tester.tap(find.text('Lấy lại vị trí'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Trong vùng chấm công'));
+    expect(find.text('Cách điểm 0 m · Bán kính 100 m'), findsOneWidget);
+    expect(
+      requests.where((r) => r.url.path == '/api/me/attendance/12'),
+      isEmpty,
+    );
+
+    final shiftSelector = find.byType(DropdownButton<int>);
+    await tester.ensureVisible(shiftSelector);
+    await tester.tap(shiftSelector);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ca tối · 18:00 – 21:00').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Chi nhánh'), findsOneWidget);
+    expect(find.text('Chấm công vào'), findsOneWidget);
+    expect(find.text('Chấm công ra'), findsNothing);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
     await tester.tap(find.byTooltip('Đăng xuất'));
     await tester.pumpAndSettle();
     expect(find.text('Đăng nhập nhân viên'), findsOneWidget);
     expect(await session.storage.read(key: api.storageKey), isNull);
   });
+
+  test(
+    'punch sends GPS and assignment only, and exposes geofence errors',
+    () async {
+      const detail = 'Bạn đang ngoài vùng chấm công.';
+      final api = AttendanceApi(
+        endpoint: 'https://attendance.test',
+        client: MockClient((request) async {
+          expect(request.method, 'POST');
+          expect(request.url.path, '/api/me/attendance/12');
+          expect(request.headers['Authorization'], 'Bearer employee-access');
+          expect(jsonDecode(request.body), {
+            'checkType': 'OUT',
+            'latitude': 10.776889,
+            'longitude': 106.700806,
+            'isMockLocation': false,
+          });
+          return http.Response(
+            jsonEncode({'detail': detail}),
+            422,
+            headers: {
+              'content-type': 'application/problem+json; charset=utf-8',
+            },
+          );
+        }),
+      );
+      await expectLater(
+        api.punch(
+          'employee-access',
+          12,
+          PunchType.checkOut,
+          latitude: 10.776889,
+          longitude: 106.700806,
+          isMocked: false,
+        ),
+        throwsA(
+          isA<ApiFailure>()
+              .having((error) => error.status, 'status', 422)
+              .having((error) => error.message, 'message', detail),
+        ),
+      );
+    },
+  );
 }

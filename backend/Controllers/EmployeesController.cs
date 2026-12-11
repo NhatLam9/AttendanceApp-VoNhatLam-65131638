@@ -97,7 +97,7 @@ public sealed partial class EmployeesController(AttendanceDbContext db) : Contro
         var employees = db.Database.SqlQueryRaw<EmployeeListItem>("""
             SELECT e.id AS Id, e.employee_code AS EmployeeCode, e.full_name AS FullName,
                    e.username AS Username, d.id AS DepartmentId, d.department_name AS DepartmentName,
-                   p.position_name AS PositionName, r.role_code AS RoleCode, r.role_name AS RoleName,
+                   p.id AS PositionId, p.position_name AS PositionName, r.role_code AS RoleCode, r.role_name AS RoleName,
                    e.is_locked AS IsLocked
             FROM dbo.employees AS e
             LEFT JOIN dbo.departments AS d ON d.id = e.department_id AND d.deleted = 0
@@ -114,6 +114,11 @@ public sealed partial class EmployeesController(AttendanceDbContext db) : Contro
         if (query.DepartmentId is long departmentId)
         {
             employees = employees.Where(e => e.DepartmentId == departmentId);
+        }
+
+        if (query.PositionId is long positionId)
+        {
+            employees = employees.Where(e => e.PositionId == positionId);
         }
 
         if (query.RoleCode?.Trim() is { Length: > 0 } roleCode)
@@ -168,6 +173,9 @@ public sealed class EmployeeListQuery
     [Range(typeof(long), "1", "9223372036854775807")]
     public long? DepartmentId { get; init; }
 
+    [Range(typeof(long), "1", "9223372036854775807")]
+    public long? PositionId { get; init; }
+
     [StringLength(30)]
     public string? RoleCode { get; init; }
 
@@ -187,6 +195,7 @@ public sealed record EmployeeListItem(
     string Username,
     long? DepartmentId,
     string? DepartmentName,
+    long? PositionId,
     string? PositionName,
     string? RoleCode,
     string? RoleName,

@@ -18,7 +18,7 @@ public sealed class ShiftsController(AttendanceDbContext db)
             SELECT s.id AS Id, s.shift_code AS Code, s.shift_name AS Name, s.start_time AS StartTime,
                    s.end_time AS EndTime, s.late_grace_min AS LateGraceMin,
                    s.early_leave_grace_min AS EarlyLeaveGraceMin,
-                   (SELECT COUNT(*) FROM dbo.shift_assignments AS a WHERE a.shift_id = s.id) AS AssignmentCount
+                   (SELECT COUNT(*) FROM dbo.shift_assignments AS a WHERE a.shift_id = s.id AND a.deleted = 0) AS AssignmentCount
             FROM dbo.shifts AS s WHERE s.deleted = 0
             """);
         if (!string.IsNullOrEmpty(keyword))

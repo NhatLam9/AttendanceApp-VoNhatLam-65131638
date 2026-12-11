@@ -1,36 +1,63 @@
+import { EyeOutlined } from '@ant-design/icons'
 import { useEffect, useState } from 'react'
 import { Alert, Button, Card, Dropdown, Input, Space, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType, TableProps } from 'antd'
 import CatalogEntryDialog from './CatalogEntryDialog'
+import RequestTemplateDialog from './RequestTemplateDialog'
 import type { CatalogAction } from './CatalogEntryDialog'
 import { catalogEntryLabel, catalogError, employeeCatalogs, getCatalog } from './catalog'
-import type { CatalogEntry, CatalogKind, CatalogQuery, CatalogResult } from './catalog'
+import type { CatalogDetailKind, CatalogEntry, CatalogKind, CatalogQuery, CatalogResult } from './catalog'
+import { catalogKinds, configurationKinds } from './adminRoute'
+import type { CatalogRoute } from './adminRoute'
+import { selectableTableRows } from './selectableTableRows'
 
 const initialQuery: CatalogQuery = { page: 1, pageSize: 20, keyword: '' }
-const catalogKinds: CatalogKind[] = ['departments', 'positions', 'request-types']
-const configurationKinds: CatalogKind[] = ['shifts', 'work-locations']
+type OnDetails = (kind: CatalogDetailKind, id: number) => void
 
-export default function CatalogPage({ accessToken, configuration }: { accessToken: string; configuration: boolean }) {
-  const kinds = configuration ? configurationKinds : catalogKinds
-  const [kind, setKind] = useState<CatalogKind>(kinds[0])
+export default function CatalogPage({ accessToken, route, onNavigate, onDetails }: {
+  accessToken: string
+  route: CatalogRoute
+  onNavigate: (route: CatalogRoute) => void
+  onDetails: OnDetails
+}) {
+  const { section, kind } = route
+  const configuration = section === 'configuration'
+
+  function renderTab(target: CatalogRoute) {
+    const selected = kind === target.kind
+    return <Button key={target.kind} type={selected ? 'primary' : 'text'}
+      aria-current={selected ? 'page' : undefined}
+      onClick={() => onNavigate(target)}>{employeeCatalogs[target.kind].label}</Button>
+  }
 
   return (
     <>
       <nav className="catalog-nav" aria-label={configuration ? 'Cấu hình chấm công' : 'Danh mục nhân sự'}>
-        {kinds.map((item) => (
-          <Button key={item} type={kind === item ? 'primary' : 'text'}
-            aria-current={kind === item ? 'page' : undefined}
-            onClick={() => setKind(item)}>{employeeCatalogs[item].label}</Button>
-        ))}
+        {configuration
+          ? configurationKinds.map((item) => renderTab({ section, kind: item }))
+          : catalogKinds.map((item) => renderTab({ section, kind: item }))}
       </nav>
-      <CatalogTable key={kind} kind={kind} accessToken={accessToken} />
+      <CatalogTable key={kind} kind={kind} accessToken={accessToken} onDetails={onDetails} />
     </>
   )
 }
 
-function CatalogTable({ kind, accessToken }: { kind: CatalogKind; accessToken: string }) {
+function CatalogTable({ kind, accessToken, onDetails }: {
+  kind: CatalogKind; accessToken: string; onDetails: OnDetails
+}) {
   const { label, noun } = employeeCatalogs[kind]
   const isLocation = kind === 'work-locations'
+  const [template, setTemplate] = useState<CatalogEntry>()
+  function openDetails(row: CatalogEntry) {
+    if (kind === 'request-types') setTemplate(row)
+    else onDetails(kind, row.id)
+  }
+
+  function detailCount(count: number | undefined, row: CatalogEntry) {
+    return <Button type="link" size="small" aria-label={`Xem chi tiết ${catalogEntryLabel(row)}`}
+      onClick={(event) => { event.stopPropagation(); openDetails(row) }}>{count ?? 0}</Button>
+  }
+
   const columns: TableColumnsType<CatalogEntry> = []
   if (!isLocation) columns.push({ title: `Mã ${noun}`, dataIndex: 'code', width: 140 })
   columns.push({ title: `Tên ${noun}`, dataIndex: 'name' })
@@ -39,6 +66,10 @@ function CatalogTable({ kind, accessToken }: { kind: CatalogKind; accessToken: s
       { title: 'Trừ quỹ phép', dataIndex: 'deductLeave', width: 140,
         render: (deductLeave: boolean) => <Tag color={deductLeave ? 'blue' : 'default'}>{deductLeave ? 'Có' : 'Không'}</Tag> },
       { title: 'Số đơn', dataIndex: 'requestCount', align: 'right', width: 95 },
+      { title: 'Mẫu đơn', key: 'template', align: 'center', width: 104, render: (_, row) =>
+        <Button type="text" icon={<EyeOutlined />} title="Xem mẫu đơn"
+          aria-label={`Xem mẫu đơn ${catalogEntryLabel(row)}`}
+          onClick={(event) => { event.stopPropagation(); openDetails(row) }} /> },
     )
   } else if (kind === 'shifts') {
     columns.push(
@@ -46,7 +77,7 @@ function CatalogTable({ kind, accessToken }: { kind: CatalogKind; accessToken: s
       { title: 'Kết thúc', dataIndex: 'endTime', width: 105 },
       { title: 'Đi muộn (phút)', dataIndex: 'lateGraceMin', align: 'right', width: 140 },
       { title: 'Về sớm (phút)', dataIndex: 'earlyLeaveGraceMin', align: 'right', width: 140 },
-      { title: 'Lượt phân ca', dataIndex: 'assignmentCount', align: 'right', width: 125 },
+      { title: 'Lượt phân ca', dataIndex: 'assignmentCount', align: 'right', width: 125, render: detailCount },
     )
   } else if (isLocation) {
     columns.push(
@@ -54,10 +85,10 @@ function CatalogTable({ kind, accessToken }: { kind: CatalogKind; accessToken: s
       { title: 'Tọa độ (vĩ độ, kinh độ)', key: 'coordinates', width: 200,
         render: (_, row) => `${row.latitude}, ${row.longitude}` },
       { title: 'Bán kính (m)', dataIndex: 'radiusM', align: 'right', width: 125 },
-      { title: 'Lượt phân ca', dataIndex: 'assignmentCount', align: 'right', width: 125 },
+      { title: 'Lượt phân ca', dataIndex: 'assignmentCount', align: 'right', width: 125, render: detailCount },
     )
   } else {
-    columns.push({ title: 'Số nhân viên', dataIndex: 'employeeCount', align: 'right', width: 130 })
+    columns.push({ title: 'Số nhân viên', dataIndex: 'employeeCount', align: 'right', width: 130, render: detailCount })
   }
 
   const [query, setQuery] = useState(initialQuery)
@@ -132,11 +163,15 @@ function CatalogTable({ kind, accessToken }: { kind: CatalogKind; accessToken: s
           </Typography.Text>
           <Dropdown trigger={['click']} disabled={!entry || loading} menu={{
             items: [
+              { key: 'details', label: kind === 'request-types' ? 'Xem mẫu đơn' : 'Xem chi tiết' },
               { key: 'edit', label: `Sửa ${noun}` },
               { key: 'remove', label: `Xóa ${noun}`, danger: true },
             ],
             onClick: ({ key }) => {
-              if (entry && !loading && (key === 'edit' || key === 'remove')) {
+              if (!entry || loading) return
+              if (key === 'details') {
+                openDetails(entry)
+              } else if (key === 'edit' || key === 'remove') {
                 setNotice('')
                 setAction({ kind: key, entry })
               }
@@ -155,15 +190,14 @@ function CatalogTable({ kind, accessToken }: { kind: CatalogKind; accessToken: s
       {notice && <Alert className="portal-alert" type="success" showIcon closable title={notice} onClose={() => setNotice('')} />}
       {error && <Alert className="portal-alert" type="error" showIcon title={error}
         action={<Button size="small" onClick={() => setReload((value) => value + 1)}>Thử lại</Button>} />}
-      <Table<CatalogEntry> rowKey="id" columns={columns} dataSource={data?.items ?? []} loading={loading}
+      <Table<CatalogEntry> rowKey="id" dataSource={data?.items ?? []} loading={loading}
         scroll={{ x: kind === 'shifts' || isLocation ? 870 : kind === 'request-types' ? 620 : 520 }} onChange={handlePage}
         locale={{ emptyText: error ? 'Chưa tải được dữ liệu' : loading ? 'Đang tải…' : `Không tìm thấy ${noun}` }}
-        rowSelection={{
-          type: 'radio',
-          selectedRowKeys: entry ? [entry.id] : [],
-          getCheckboxProps: (row) => ({ disabled: loading, 'aria-label': `Chọn ${catalogEntryLabel(row)}` }),
-          onSelect: (row) => setSelected({ id: row.id, query }),
-        }}
+        {...selectableTableRows({
+          columns, selectedId: entry?.id, disabled: loading, rowLabel: catalogEntryLabel,
+          onToggle: ({ id }) => setSelected((current) =>
+            current?.id === id && current.query === query ? undefined : { id, query }),
+        })}
         pagination={{
           current: query.page,
           pageSize: query.pageSize,
@@ -172,6 +206,7 @@ function CatalogTable({ kind, accessToken }: { kind: CatalogKind; accessToken: s
           showSizeChanger: true,
           showTotal: (total) => `${total} ${noun}`,
         }} />
+      {template && <RequestTemplateDialog entry={template} onClose={() => setTemplate(undefined)} />}
       {action && <CatalogEntryDialog kind={kind} accessToken={accessToken} action={action}
         onCancel={() => setAction(undefined)} onSaved={saved} />}
     </Card>
