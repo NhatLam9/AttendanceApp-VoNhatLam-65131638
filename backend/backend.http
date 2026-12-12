@@ -5,7 +5,7 @@ Accept: application/json
 
 ###
 
-GET {{backend_HostAddress}}/weatherforecast/
+GET {{backend_HostAddress}}/health/db
 Accept: application/json
 
 ###

@@ -1,2 +1,6 @@
-/backend/bin/
-/backend/obj/
+# .NET build output and local settings
+/backend/**/bin/
+/backend/**/obj/
+/backend/.vs/
+*.user
+*.suo
