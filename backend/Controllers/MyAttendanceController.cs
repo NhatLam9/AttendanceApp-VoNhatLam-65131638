@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
 using AttendanceApp.Data;
+using AttendanceApp.Rules;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
@@ -109,19 +110,16 @@ public sealed class MyAttendanceController(AttendanceDbContext db, IConfiguratio
             if (checkIn && time >= shift.EndTime)
                 return Problem(statusCode: 409, detail: "Ca đã kết thúc. Bạn không thể chấm công vào.");
 
-            var distance = DistanceMeters((double)latitude, (double)longitude, (double)shift.Latitude, (double)shift.Longitude);
+            var distance = AttendanceRules.DistanceMeters((double)latitude, (double)longitude, (double)shift.Latitude, (double)shift.Longitude);
             if (distance > shift.RadiusM)
                 return Problem(statusCode: 422, detail: $"Bạn đang ngoài vùng chấm công ({distance:F0} m, bán kính {shift.RadiusM} m).");
 
             if ((RequiresQr || !string.IsNullOrEmpty(qr)) &&
-                !IsValidQr(qr, shift.LocationId, shift.QrSecret, now.ToUnixTimeMilliseconds()))
+                !AttendanceRules.IsValidQr(qr, shift.LocationId, shift.QrSecret, now.ToUnixTimeMilliseconds()))
                 return Problem(statusCode: 422, detail: "Mã QR không hợp lệ, đã hết hạn hoặc thuộc điểm chấm công khác.");
 
-            var late = (time.ToTimeSpan() - shift.StartTime.ToTimeSpan()).TotalMinutes;
-            var early = (shift.EndTime.ToTimeSpan() - time.ToTimeSpan()).TotalMinutes;
-            var status = checkIn && late > shift.LateGrace ? "Late"
-                : !checkIn && early > shift.EarlyGrace ? "EarlyLeave" : "OnTime";
-            var lateMinutes = status == "Late" ? (int)Math.Ceiling(late) : 0;
+            var (status, lateMinutes) = AttendanceRules.Classify(
+                checkIn, time, shift.StartTime, shift.EndTime, shift.LateGrace, shift.EarlyGrace);
             var method = string.IsNullOrEmpty(qr) ? "GPS" : "GPS_QR";
             var utc = now.UtcDateTime;
 
@@ -149,36 +147,6 @@ public sealed class MyAttendanceController(AttendanceDbContext db, IConfiguratio
         new(name, SqlDbType.Decimal) { Precision = 9, Scale = 6, Value = Math.Round(value, 6) };
 
     private static DateTimeOffset AsUtc(DateTime value) => new(value, TimeSpan.Zero);
-
-    private static double DistanceMeters(double lat1, double lon1, double lat2, double lon2)
-    {
-        const double radians = Math.PI / 180;
-        var lat = Math.Sin((lat2 - lat1) * radians / 2);
-        var lon = Math.Sin((lon2 - lon1) * radians / 2);
-        var a = lat * lat + Math.Cos(lat1 * radians) * Math.Cos(lat2 * radians) * lon * lon;
-        return 2 * 6_371_000 * Math.Asin(Math.Sqrt(Math.Clamp(a, 0, 1)));
-    }
-
-    // v1.<location ID>.<issued Unix milliseconds>.<lower or upper case hex HMAC-SHA256>.
-    // The HMAC takes the first three fields, signed with the 32 bytes of the location's hex secret.
-    private static bool IsValidQr(string? code, long locationId, string secret, long nowMs)
-    {
-        if (code?.Split('.') is not ["v1", var location, var issued, var signature] ||
-            location != locationId.ToString(CultureInfo.InvariantCulture) ||
-            !long.TryParse(issued, NumberStyles.None, CultureInfo.InvariantCulture, out var issuedMs) ||
-            issuedMs > nowMs || nowMs - issuedMs >= 30_000 ||
-            signature.Length != 64 || secret.Length != 64)
-            return false;
-
-        Span<byte> key = stackalloc byte[32];
-        Span<byte> actual = stackalloc byte[32];
-        if (Convert.FromHexString(secret, key, out _, out _) != OperationStatus.Done ||
-            Convert.FromHexString(signature, actual, out _, out _) != OperationStatus.Done)
-            return false;
-
-        var expected = HMACSHA256.HashData(key, Encoding.ASCII.GetBytes($"v1.{location}.{issued}"));
-        return CryptographicOperations.FixedTimeEquals(actual, expected);
-    }
 
     private sealed record AttendanceShift(long Id, string ShiftName, TimeOnly StartTime, TimeOnly EndTime,
         string LocationName, string? Address, decimal LocationLatitude, decimal LocationLongitude,

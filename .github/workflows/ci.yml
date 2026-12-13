@@ -1,0 +1,106 @@
+# Quy trình CI: tự kiểm tra code mỗi lần đẩy lên GitHub.
+# Đặt file này tại .github/workflows/ci.yml
+
+name: CI
+
+# KHI NÀO CHẠY
+on:
+  push:
+    branches: [main]          # mỗi lần push lên nhánh main
+  pull_request:
+    branches: [main]          # mỗi lần mở hoặc cập nhật Pull Request vào main
+  workflow_dispatch:          # cho phép bấm "Run workflow" thủ công trên GitHub
+
+# Chỉ cấp quyền đọc mã nguồn: workflow không cần quyền ghi vào repo.
+permissions:
+  contents: read
+
+# Nếu đẩy commit mới khi lượt chạy trước chưa xong, hủy lượt cũ cho đỡ tốn thời gian.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Ba job độc lập, chạy song song trên máy ảo Ubuntu do GitHub cấp.
+jobs:
+  # ---------- 1. Backend .NET: build và chạy test xUnit ----------
+  backend:
+    name: Backend (build + test)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Lấy mã nguồn
+        uses: actions/checkout@v4
+
+      - name: Cài .NET 11 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      # `dotnet test` tự restore, build backend (do backend.Tests tham chiếu) rồi chạy test.
+      - name: Build và chạy test
+        run: >
+          dotnet test backend.Tests
+          --configuration Release
+          --logger "trx;LogFileName=test-results.trx"
+          --results-directory TestResults
+
+      # Lưu file kết quả để tải về xem khi test đỏ (chạy cả khi bước trước thất bại).
+      - name: Lưu kết quả test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-results
+          path: TestResults/
+
+  # ---------- 2. Web quản trị: lint và build ----------
+  admin-web:
+    name: Web admin (lint + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin-web
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cài Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm                                  # lưu cache thư viện giữa các lần chạy
+          cache-dependency-path: admin-web/package-lock.json
+
+      # `npm ci` cài đúng phiên bản trong package-lock.json, ổn định hơn `npm install`.
+      - name: Cài thư viện
+        run: npm ci
+
+      - name: Lint (oxlint)
+        run: npm run lint
+
+      # Script build gồm `tsc -b` (kiểm tra kiểu TypeScript) rồi `vite build`.
+      - name: Kiểm tra kiểu và build
+        run: npm run build
+
+  # ---------- 3. Mobile Flutter: phân tích tĩnh và test ----------
+  mobile:
+    name: Mobile (analyze + test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cài Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Cài thư viện
+        run: flutter pub get
+
+      # Chỉ coi lỗi và cảnh báo là thất bại; gợi ý mức "info" không chặn.
+      - name: Phân tích tĩnh
+        run: flutter analyze --no-fatal-infos
+
+      - name: Chạy test
+        run: flutter test

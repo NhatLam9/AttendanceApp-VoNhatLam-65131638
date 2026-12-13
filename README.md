@@ -56,3 +56,11 @@ Chọn **Lấy vị trí** để xem vị trí vừa đo, khoảng cách đến 
 Chấm công mặc định dùng GPS. Khi có màn hình phát mã QR theo UC17, có thể đặt `Attendance__RequireQr=true` cho backend để yêu cầu thêm mã QR động. Mã có định dạng `v1.<locationId>.<issuedAtUnixMs>.<hmacHex>` và hết hạn sau 30 giây. Chữ ký HMAC-SHA256 dùng 32 byte giải mã từ `qr_secret` của điểm chấm công để ký ba trường đầu, gồm các dấu chấm, dưới dạng ASCII.
 
 Để bật FCM, liên kết ứng dụng với dự án Firebase của bạn bằng `flutterfire configure` và khởi tạo Firebase trong ứng dụng. Khi cấu hình iOS, bổ sung APNs trong Firebase và kiểm thử trên macOS. Chính sách CSDL giữ nguyên theo đề tài với xóa mềm, năm trường log và các tham chiếu logic giữa bảng.
+
+## Kiểm thử tự động
+
+Thư mục `backend.Tests` dùng xUnit cho các quy tắc không cần SQL Server: khoảng cách GPS, mã QR động, phân loại đi trễ/về sớm, khóa đăng nhập sai và kiểm tra dữ liệu đầu vào của chấm công, đơn nghỉ phép.
+
+```cmd
+dotnet test backend.Tests
+```

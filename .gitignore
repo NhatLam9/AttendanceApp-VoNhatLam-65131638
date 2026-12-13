@@ -4,3 +4,5 @@
 /backend/.vs/
 *.user
 *.suo
+/backend.Tests/bin/
+/backend.Tests/obj/
