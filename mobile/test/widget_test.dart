@@ -209,6 +209,13 @@ void main() {
 
     final shiftSelector = find.byType(DropdownButton<int>);
     await tester.ensureVisible(shiftSelector);
+    find.byType(DropdownButton<int>);
+    await tester.ensureVisible(shiftSelector);
+    await tester.pumpAndSettle(); // dòng thêm mới
+    await tester.tap(shiftSelector);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ca tối · 18:00 – 21:00').last);
+    await tester.pumpAndSettle();
     await tester.tap(shiftSelector);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Ca tối · 18:00 – 21:00').last);
