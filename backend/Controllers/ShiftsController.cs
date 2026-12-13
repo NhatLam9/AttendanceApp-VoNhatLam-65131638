@@ -9,6 +9,7 @@ namespace AttendanceApp.Controllers;
 public sealed class ShiftsController(AttendanceDbContext db)
     : WorkConfigurationController<ShiftInput, ShiftItem>(db)
 {
+    private protected override AuditedTable AuditTable => AuditedTable.Shifts;
     protected override string DuplicateMessage => "Mã ca làm việc đã tồn tại.";
     protected override string InUseMessage => "Ca làm việc đã được dùng để phân ca nên không thể xóa.";
 
@@ -29,6 +30,7 @@ public sealed class ShiftsController(AttendanceDbContext db)
     protected override FormattableString Insert(ShiftInput input, long actor) => $"""
         INSERT INTO dbo.shifts (shift_code, shift_name, start_time, end_time, late_grace_min, early_leave_grace_min,
                                 created_user, updated_user)
+        OUTPUT INSERTED.id AS [Value]
         VALUES ({input.Code.Trim()}, {input.Name.Trim()}, {input.StartTime}, {input.EndTime},
                 {input.LateGraceMin}, {input.EarlyLeaveGraceMin}, {actor}, {actor})
         """;

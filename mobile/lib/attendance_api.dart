@@ -6,9 +6,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 class ApiFailure implements Exception {
-  const ApiFailure(this.message, {this.status});
+  const ApiFailure(this.message, {this.status, this.retryAfterSeconds});
   final String message;
   final int? status;
+  final int? retryAfterSeconds;
 }
 
 typedef Tokens = ({String access, String refresh});
@@ -179,6 +180,26 @@ class AttendanceApi {
       }
       if (detail != null && detail.isNotEmpty) {
         throw ApiFailure(detail, status: response.statusCode);
+      }
+    }
+    if (path == '/api/auth/login') {
+      final retryAfter = int.tryParse(response.headers['retry-after'] ?? '');
+      final seconds = retryAfter != null && retryAfter > 0 ? retryAfter : null;
+      if (response.statusCode == 423 && seconds != null) {
+        throw ApiFailure(
+          'Tài khoản tạm khóa đăng nhập. Hãy thử lại sau $seconds giây.',
+          status: response.statusCode,
+          retryAfterSeconds: seconds,
+        );
+      }
+      if (response.statusCode == 429) {
+        throw ApiFailure(
+          seconds != null
+              ? 'Quá nhiều yêu cầu đăng nhập. Hãy thử lại sau $seconds giây.'
+              : 'Quá nhiều yêu cầu đăng nhập. Hãy chờ một lúc rồi thử lại.',
+          status: response.statusCode,
+          retryAfterSeconds: seconds,
+        );
       }
     }
     final message = switch (response.statusCode) {

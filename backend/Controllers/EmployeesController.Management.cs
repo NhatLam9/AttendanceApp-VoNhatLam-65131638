@@ -1,4 +1,5 @@
 using System.Data;
+using AttendanceApp.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
@@ -33,6 +34,7 @@ public sealed partial class EmployeesController
             var fullName = request.FullName.Trim();
             var email = OptionalText(request.Email);
             var phone = OptionalText(request.Phone);
+            var before = await db.AuditSnapshotAsync(AuditedTable.Employees, id, ct);
             await db.Database.ExecuteSqlAsync($"""
                 UPDATE dbo.employees
                 SET full_name = {fullName}, email = {email}, phone = {phone},
@@ -46,6 +48,8 @@ public sealed partial class EmployeesController
                 await RevokeSessions(id, actorId, ct);
             }
 
+            var after = await db.AuditSnapshotAsync(AuditedTable.Employees, id, ct);
+            await db.WriteAuditAsync(HttpContext, actorId, "UPDATE", AuditedTable.Employees, id, before, after, ct);
             return NoContent();
         }, ct);
 
@@ -64,6 +68,7 @@ public sealed partial class EmployeesController
                 return NoContent();
             }
 
+            var before = await db.AuditSnapshotAsync(AuditedTable.Employees, id, ct);
             await db.Database.ExecuteSqlAsync($"""
                 UPDATE dbo.employees
                 SET is_locked = {locked}, updated_user = {actorId}, updated_date = SYSUTCDATETIME()
@@ -75,6 +80,8 @@ public sealed partial class EmployeesController
                 await RevokeSessions(id, actorId, ct);
             }
 
+            var after = await db.AuditSnapshotAsync(AuditedTable.Employees, id, ct);
+            await db.WriteAuditAsync(HttpContext, actorId, locked ? "LOCK" : "UNLOCK", AuditedTable.Employees, id, before, after, ct);
             return NoContent();
         }, ct);
 
@@ -89,6 +96,7 @@ public sealed partial class EmployeesController
                 WHERE id = {id} AND deleted = 0
                 """, ct);
             await RevokeSessions(id, actorId, ct);
+            await db.WriteAuditAsync(HttpContext, actorId, "RESET_PASSWORD", AuditedTable.Employees, id, null, null, ct);
             return NoContent();
         }, ct);
 
@@ -101,12 +109,14 @@ public sealed partial class EmployeesController
                 return AccountConflict("Bạn không thể xóa tài khoản đang sử dụng.");
             }
 
+            var before = await db.AuditSnapshotAsync(AuditedTable.Employees, id, ct);
             await db.Database.ExecuteSqlAsync($"""
                 UPDATE dbo.employees
                 SET deleted = 1, updated_user = {actorId}, updated_date = SYSUTCDATETIME()
                 WHERE id = {id} AND deleted = 0
                 """, ct);
             await RevokeSessions(id, actorId, ct);
+            await db.WriteAuditAsync(HttpContext, actorId, "DELETE", AuditedTable.Employees, id, before, null, ct);
             return NoContent();
         }, ct);
 

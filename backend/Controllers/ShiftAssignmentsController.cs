@@ -139,7 +139,10 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
                     detail: $"{conflict.EmployeeCode} đã có ca {conflict.ShiftName} trùng giờ ngày {date}.");
             }
 
-            var inserted = await db.Database.ExecuteSqlAsync($"""
+            var address = AuditTrail.ClientAddress(HttpContext);
+            // Capture the actual inserted IDs so each assignment gets its own audit entry.
+            var counts = await db.Database.SqlQuery<int>($"""
+                DECLARE @created TABLE (id bigint NOT NULL PRIMARY KEY);
                 ;WITH Dates AS (
                     SELECT CAST({from} AS date) AS WorkDate
                     UNION ALL
@@ -147,6 +150,7 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
                 )
                 INSERT INTO dbo.shift_assignments
                     (employee_id, shift_id, work_location_id, work_date, created_user, updated_user)
+                OUTPUT INSERTED.id INTO @created (id)
                 SELECT e.id, {input.ShiftId}, {input.LocationId}, dates.WorkDate, {scope.Actor}, {scope.Actor}
                 FROM dbo.employees AS e
                 CROSS JOIN Dates AS dates
@@ -154,8 +158,20 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
                   AND ({employeeId} = 0 OR e.id = {employeeId})
                   AND ({departmentId} = 0 OR e.department_id = {departmentId})
                   AND ({scope.DepartmentId} = 0 OR e.department_id = {scope.DepartmentId})
-                  AND ({weekdaysOnly} = 0 OR (DATEDIFF(day, '19000101', dates.WorkDate) % 7 + 7) % 7 < 5)
-                """, ct);
+                  AND ({weekdaysOnly} = 0 OR (DATEDIFF(day, '19000101', dates.WorkDate) % 7 + 7) % 7 < 5);
+
+                INSERT INTO dbo.audit_logs
+                    (actor_employee_id, action, table_name, record_id, new_value, ip_address, created_user, updated_user)
+                SELECT {scope.Actor}, 'CREATE', 'shift_assignments', a.id,
+                       (SELECT a.employee_id, a.shift_id, a.work_location_id, a.work_date
+                        FOR JSON PATH, INCLUDE_NULL_VALUES, WITHOUT_ARRAY_WRAPPER),
+                       {address}, {scope.Actor}, {scope.Actor}
+                FROM @created AS created
+                JOIN dbo.shift_assignments AS a ON a.id = created.id;
+
+                SELECT COUNT(*) AS [Value] FROM @created;
+                """).ToListAsync(ct);
+            var inserted = counts.Single();
             if (inserted == 0)
                 return Invalid(nameof(input.EmployeeId), "Không có nhân viên hợp lệ trong phạm vi phân ca.");
 
@@ -206,12 +222,15 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
                 return Problem(statusCode: StatusCodes.Status409Conflict,
                     detail: "Nhân viên đã có ca khác trùng giờ vào ngày đã chọn.");
 
+            var before = await db.AuditSnapshotAsync(AuditedTable.ShiftAssignments, id, ct);
             await db.Database.ExecuteSqlAsync($"""
                 UPDATE dbo.shift_assignments
                 SET work_date = {workDate}, shift_id = {input.ShiftId}, work_location_id = {input.LocationId},
                     updated_date = SYSUTCDATETIME(), updated_user = {scope.Actor}
                 WHERE id = {id}
                 """, ct);
+            var after = await db.AuditSnapshotAsync(AuditedTable.ShiftAssignments, id, ct);
+            await db.WriteAuditAsync(HttpContext, scope.Actor, "UPDATE", AuditedTable.ShiftAssignments, id, before, after, ct);
             await transaction.CommitAsync(ct);
             return NoContent();
         }
@@ -235,11 +254,13 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
             if (await LockAssignmentEmployee(id, scope, ct) == 0) return AssignmentNotFound();
             if (await HistoryConflict(id, "xóa", ct) is { } historyConflict) return historyConflict;
 
+            var before = await db.AuditSnapshotAsync(AuditedTable.ShiftAssignments, id, ct);
             await db.Database.ExecuteSqlAsync($"""
                 UPDATE dbo.shift_assignments
                 SET deleted = 1, updated_date = SYSUTCDATETIME(), updated_user = {scope.Actor}
                 WHERE id = {id}
                 """, ct);
+            await db.WriteAuditAsync(HttpContext, scope.Actor, "DELETE", AuditedTable.ShiftAssignments, id, before, null, ct);
             await transaction.CommitAsync(ct);
             return NoContent();
         }

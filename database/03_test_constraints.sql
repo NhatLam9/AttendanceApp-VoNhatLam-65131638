@@ -139,6 +139,19 @@ BEGIN TRY
 END TRY BEGIN CATCH SET @ok = 1; END CATCH
 INSERT @r VALUES (N'T17 Chặn period_month ngoài [1, 12]', @ok);
 
+-- T18: quỹ phép đang hiệu lực không được dùng vượt tổng số ngày
+SET @ok = 0;
+BEGIN TRY
+    UPDATE dbo.leave_balances
+    SET used_days = total_days + 0.5
+    WHERE employee_id = 900001 AND balance_year = 2030 AND deleted = 0;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() = 547 AND CHARINDEX(N'CK_leave_balances_active_capacity', ERROR_MESSAGE()) > 0
+        SET @ok = 1;
+END CATCH
+INSERT @r VALUES (N'T18 Chặn quỹ phép đang hiệu lực dùng vượt tổng số ngày', @ok);
+
 ROLLBACK TRAN;
 
 SELECT test AS phep_thu, CASE WHEN passed = 1 THEN 'PASS' ELSE 'FAIL' END AS ket_qua FROM @r ORDER BY id;

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'attendance_api.dart';
@@ -24,16 +26,44 @@ class _SignInPageState extends State<SignInPage> {
   bool _busy = false;
   bool _hidePassword = true;
   String? _error;
+  DateTime? _loginAvailableAt;
+  int? _cooldownStatus;
+  Timer? _cooldownTimer;
+
+  int get _retrySeconds {
+    final availableAt = _loginAvailableAt;
+    if (availableAt == null) return 0;
+    final milliseconds = availableAt.difference(DateTime.now()).inMilliseconds;
+    return milliseconds > 0 ? (milliseconds + 999) ~/ 1000 : 0;
+  }
+
+  void _startCooldown(int seconds, int? status) {
+    _cooldownTimer?.cancel();
+    setState(() {
+      _loginAvailableAt = DateTime.now().add(Duration(seconds: seconds));
+      _cooldownStatus = status;
+    });
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      setState(() {
+        if (_retrySeconds == 0) {
+          _loginAvailableAt = null;
+          _cooldownStatus = null;
+          timer.cancel();
+        }
+      });
+    });
+  }
 
   @override
   void dispose() {
+    _cooldownTimer?.cancel();
     _username.dispose();
     _password.dispose();
     super.dispose();
   }
 
   Future<void> _signIn() async {
-    if (_busy || !_form.currentState!.validate()) return;
+    if (_busy || _retrySeconds > 0 || !_form.currentState!.validate()) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -45,7 +75,13 @@ class _SignInPageState extends State<SignInPage> {
       );
       if (mounted) widget.onSignedIn(username);
     } catch (error) {
-      if (mounted) {
+      if (!mounted) return;
+      if (error case ApiFailure(
+        retryAfterSeconds: final int seconds,
+        :final status,
+      )) {
+        _startCooldown(seconds, status);
+      } else {
         setState(
           () => _error = error is ApiFailure
               ? error.message
@@ -60,7 +96,13 @@ class _SignInPageState extends State<SignInPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final message = _error ?? widget.notice;
+    final retrySeconds = _retrySeconds;
+    final cooldownReason = _cooldownStatus == 423
+        ? 'Tài khoản tạm khóa đăng nhập.'
+        : 'Quá nhiều yêu cầu đăng nhập.';
+    final message = retrySeconds > 0
+        ? '$cooldownReason Hãy thử lại sau $retrySeconds giây.'
+        : _error ?? widget.notice;
     return Scaffold(
       appBar: AppBar(title: const Text('Chấm công')),
       body: SafeArea(
@@ -134,7 +176,7 @@ class _SignInPageState extends State<SignInPage> {
                       ),
                       const SizedBox(height: 20),
                       FilledButton(
-                        onPressed: _busy ? null : _signIn,
+                        onPressed: _busy || retrySeconds > 0 ? null : _signIn,
                         child: Text(_busy ? 'Đang đăng nhập…' : 'Đăng nhập'),
                       ),
                     ],

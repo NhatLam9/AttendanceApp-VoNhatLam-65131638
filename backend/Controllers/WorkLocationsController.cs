@@ -12,6 +12,7 @@ namespace AttendanceApp.Controllers;
 public sealed class WorkLocationsController(AttendanceDbContext db)
     : WorkConfigurationController<WorkLocationInput, WorkLocationItem>(db)
 {
+    private protected override AuditedTable AuditTable => AuditedTable.WorkLocations;
     protected override string DuplicateMessage => "Tên điểm chấm công đã tồn tại.";
     protected override string InUseMessage => "Điểm chấm công đã được dùng để phân ca nên không thể xóa.";
 
@@ -34,6 +35,7 @@ public sealed class WorkLocationsController(AttendanceDbContext db)
         return $"""
             INSERT INTO dbo.work_locations (location_name, address, latitude, longitude, radius_m,
                                             wifi_ssid, wifi_bssid, qr_secret, created_user, updated_user)
+            OUTPUT INSERTED.id AS [Value]
             VALUES ({input.Name.Trim()}, {OptionalText(input.Address)}, {Coordinate("@latitude", input.Latitude)}, {Coordinate("@longitude", input.Longitude)},
                     {input.RadiusM}, {OptionalText(input.WifiSsid)}, {OptionalText(input.WifiBssid)}, {secret}, {actor}, {actor})
             """;

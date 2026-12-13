@@ -227,6 +227,10 @@ CREATE INDEX IX_requests_emp_status ON dbo.requests(employee_id, status);
 CREATE INDEX IX_requests_status     ON dbo.requests(status, from_date);
 CREATE INDEX IX_requests_type       ON dbo.requests(request_type_id);
 CREATE INDEX IX_requests_approver   ON dbo.requests(approver_employee_id);
+CREATE INDEX IX_requests_active_employee_type_dates
+    ON dbo.requests(employee_id, request_type_id, from_date)
+    INCLUDE (to_date, status)
+    WHERE deleted = 0;
 GO
 
 /* ---------- 11. leave_balances: quỹ phép theo năm ---------- */
@@ -241,7 +245,8 @@ CREATE TABLE dbo.leave_balances (
     created_user  BIGINT        NOT NULL DEFAULT 0,
     updated_date  DATETIME2(3)  NOT NULL DEFAULT SYSUTCDATETIME(),
     updated_user  BIGINT        NOT NULL DEFAULT 0,
-    CONSTRAINT CK_leave_balances_days CHECK (total_days >= 0 AND used_days >= 0)
+    CONSTRAINT CK_leave_balances_days CHECK (total_days >= 0 AND used_days >= 0),
+    CONSTRAINT CK_leave_balances_active_capacity CHECK (deleted = 1 OR used_days <= total_days)
 );
 CREATE UNIQUE INDEX UX_leave_balances_emp_year ON dbo.leave_balances(employee_id, balance_year) WHERE deleted = 0;
 GO

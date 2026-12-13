@@ -81,6 +81,8 @@ public sealed partial class EmployeesController(AttendanceDbContext db) : Contro
                 """).ToListAsync(ct);
 
             var created = new EmployeeCreated(ids.Single(), employeeCode);
+            var after = await db.AuditSnapshotAsync(AuditedTable.Employees, created.Id, ct);
+            await db.WriteAuditAsync(HttpContext, actorId, "CREATE", AuditedTable.Employees, created.Id, null, after, ct);
             await transaction.CommitAsync(ct);
             return StatusCode(StatusCodes.Status201Created, created);
         }

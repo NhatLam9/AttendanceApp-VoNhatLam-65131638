@@ -23,11 +23,32 @@ function createSession(profile: Profile, tokens: Tokens, issuedAt = Date.now()):
   return { profile, tokens, expiresAt: issuedAt + tokens.expiresIn * 1000 }
 }
 
+type LoginCooldown = { until: number; status: 423 | 429 }
+const loginCooldownKey = 'attendance.admin.login-cooldown'
+
+function storedLoginCooldown(): LoginCooldown | undefined {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(loginCooldownKey) ?? 'null') as Partial<LoginCooldown> | null
+    if (value && typeof value.until === 'number' && Number.isFinite(value.until) && value.until > Date.now() &&
+      (value.status === 423 || value.status === 429)) {
+      return { until: value.until, status: value.status }
+    }
+  } catch {
+    // The UI can use the in-memory countdown when session storage is unavailable.
+  }
+}
+
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [route, setRoute] = useState(readAdminRoute)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [cooldown, setCooldown] = useState(storedLoginCooldown)
+  const [now, setNow] = useState(Date.now)
+  const retrySeconds = cooldown ? Math.max(0, Math.ceil((cooldown.until - now) / 1000)) : 0
+  const loginMessage = retrySeconds > 0
+    ? `${cooldown?.status === 423 ? 'Tài khoản tạm khóa đăng nhập.' : 'Quá nhiều yêu cầu đăng nhập.'} Hãy thử lại sau ${retrySeconds} giây.`
+    : error
   const signingOut = useRef(false)
   const refreshing = useRef<Promise<Session> | null>(null)
 
@@ -84,7 +105,25 @@ export default function App() {
     }
   }, [session, busy])
 
+  useEffect(() => {
+    if (!cooldown) return
+    const timer = window.setInterval(() => {
+      const current = Date.now()
+      setNow(current)
+      if (current >= cooldown.until) {
+        setCooldown(undefined)
+        try {
+          sessionStorage.removeItem(loginCooldownKey)
+        } catch {
+          // No stored state is required for the countdown to finish.
+        }
+      }
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [cooldown])
+
   async function handleLogin(credentials: Credentials) {
+    if (busy || (cooldown && Date.now() < cooldown.until)) return
     setBusy(true)
     setError('')
     let tokens: Tokens | undefined
@@ -102,13 +141,30 @@ export default function App() {
       setSession(createSession(profile, tokens, issuedAt))
     } catch (e) {
       if (tokens) await logout(tokens.refreshToken).catch(() => undefined)
-      const loginStatus = !tokens && e instanceof ApiError ? e.status : undefined
-      switch (loginStatus) {
+      const loginError = !tokens && e instanceof ApiError ? e : undefined
+      const status = loginError?.status
+      const retryAfter = Number(loginError?.response.headers.get('Retry-After'))
+      if ((status === 423 || status === 429) && Number.isSafeInteger(retryAfter) && retryAfter > 0) {
+        const current = Date.now()
+        const next: LoginCooldown = { until: current + retryAfter * 1000, status }
+        setNow(current)
+        setCooldown(next)
+        try {
+          sessionStorage.setItem(loginCooldownKey, JSON.stringify(next))
+        } catch {
+          // The current page still has the countdown in memory.
+        }
+        return
+      }
+      switch (loginError?.status) {
         case 401:
           setError('Tên đăng nhập hoặc mật khẩu không đúng.')
           break
         case 423:
           setError('Tài khoản đang bị khóa. Vui lòng liên hệ quản trị viên.')
+          break
+        case 429:
+          setError('Quá nhiều yêu cầu đăng nhập. Hãy chờ một lúc rồi thử lại.')
           break
         default:
           setError('Không thể đăng nhập. Vui lòng kiểm tra kết nối và thử lại.')
@@ -198,7 +254,8 @@ export default function App() {
               {session ? 'Thông tin tài khoản' : 'Đăng nhập Web Admin'}
             </Typography.Title>
 
-            {error && <Alert className="portal-alert" type="error" title={error} showIcon role="alert" />}
+            {loginMessage && <Alert className="portal-alert" type="error" title={loginMessage} showIcon
+              role={retrySeconds > 0 ? 'status' : 'alert'} />}
 
             {session ? (
                 <Descriptions column={1} bordered items={[
@@ -219,7 +276,9 @@ export default function App() {
                 ]}>
                   <Input.Password size="large" autoComplete="current-password" />
                 </Form.Item>
-                <Button size="large" type="primary" htmlType="submit" loading={busy} block>Đăng nhập</Button>
+                <Button size="large" type="primary" htmlType="submit" loading={busy} disabled={retrySeconds > 0} block>
+                  Đăng nhập
+                </Button>
               </Form>
             )}
           </Card>

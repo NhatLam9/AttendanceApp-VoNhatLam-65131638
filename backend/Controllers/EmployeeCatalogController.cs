@@ -16,11 +16,11 @@ public abstract class EmployeeCatalogController(AttendanceDbContext db, Employee
     // SQL identifiers come from fixed catalog definitions. Request values use SQL parameters.
     private readonly CatalogStorage storage = kind switch
     {
-        EmployeeCatalogKind.Departments => new("dbo.departments", "department_code", "department_name",
+        EmployeeCatalogKind.Departments => new(AuditedTable.Departments, "dbo.departments", "department_code", "department_name",
             "department_id", "phòng ban", "Phòng ban vẫn còn được gán cho nhân viên. Hãy đổi phòng ban của họ trước khi xóa."),
-        EmployeeCatalogKind.Positions => new("dbo.positions", "position_code", "position_name",
+        EmployeeCatalogKind.Positions => new(AuditedTable.Positions, "dbo.positions", "position_code", "position_name",
             "position_id", "chức vụ", "Chức vụ vẫn còn được gán cho nhân viên. Hãy đổi chức vụ của họ trước khi xóa."),
-        EmployeeCatalogKind.RequestTypes => new("dbo.request_types", "type_code", "type_name",
+        EmployeeCatalogKind.RequestTypes => new(AuditedTable.RequestTypes, "dbo.request_types", "type_code", "type_name",
             "request_type_id", "loại đơn", "Loại đơn đã được sử dụng trong hồ sơ đơn từ nên không thể xóa.", isRequestType: true),
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
@@ -61,7 +61,13 @@ public abstract class EmployeeCatalogController(AttendanceDbContext db, Employee
 
         try
         {
-            await db.Database.ExecuteSqlRawAsync(storage.InsertSql, WriteParameters(input, actor), ct);
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var ids = await db.Database.SqlQueryRaw<long>(storage.InsertSql, WriteParameters(input, actor).ToArray())
+                .ToListAsync(ct);
+            var id = ids.Single();
+            var after = await db.AuditSnapshotAsync(storage.AuditTable, id, ct);
+            await db.WriteAuditAsync(HttpContext, actor, "CREATE", storage.AuditTable, id, null, after, ct);
+            await transaction.CommitAsync(ct);
             return StatusCode(StatusCodes.Status201Created);
         }
         catch (SqlException error) when (error.Number is 2601 or 2627)
@@ -86,8 +92,14 @@ public abstract class EmployeeCatalogController(AttendanceDbContext db, Employee
 
         try
         {
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            var before = await db.AuditSnapshotAsync(storage.AuditTable, id, ct);
             var changed = await db.Database.ExecuteSqlRawAsync(storage.UpdateSql, WriteParameters(input, actor, id), ct);
-            return changed == 0 ? NotFound() : NoContent();
+            if (changed == 0) return NotFound();
+            var after = await db.AuditSnapshotAsync(storage.AuditTable, id, ct);
+            await db.WriteAuditAsync(HttpContext, actor, "UPDATE", storage.AuditTable, id, before, after, ct);
+            await transaction.CommitAsync(ct);
+            return NoContent();
         }
         catch (SqlException error) when (error.Number is 2601 or 2627)
         {
@@ -107,6 +119,7 @@ public abstract class EmployeeCatalogController(AttendanceDbContext db, Employee
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            var before = await db.AuditSnapshotAsync(storage.AuditTable, id, ct);
             var changed = await db.Database.ExecuteSqlRawAsync(storage.RemoveSql, new object[] { actor, id }, ct);
 
             if (changed == 0)
@@ -119,6 +132,7 @@ public abstract class EmployeeCatalogController(AttendanceDbContext db, Employee
                     : NotFound();
             }
 
+            await db.WriteAuditAsync(HttpContext, actor, "DELETE", storage.AuditTable, id, before, null, ct);
             await transaction.CommitAsync(ct);
             return NoContent();
         }
@@ -160,9 +174,10 @@ public abstract class EmployeeCatalogController(AttendanceDbContext db, Employee
 
     private sealed class CatalogStorage
     {
-        public CatalogStorage(string table, string codeColumn, string nameColumn, string referenceColumn,
+        public CatalogStorage(AuditedTable auditTable, string table, string codeColumn, string nameColumn, string referenceColumn,
             string noun, string inUseMessage, bool isRequestType = false)
         {
+            AuditTable = auditTable;
             Noun = noun;
             InUseMessage = inUseMessage;
             IsRequestType = isRequestType;
@@ -188,6 +203,7 @@ public abstract class EmployeeCatalogController(AttendanceDbContext db, Employee
             var updateValue = isRequestType ? ", deduct_leave = {4}" : "";
             InsertSql = $$"""
                 INSERT INTO {{table}} ({{codeColumn}}, {{nameColumn}}, created_user, updated_user{{insertColumn}})
+                OUTPUT INSERTED.id AS [Value]
                 VALUES ({0}, {1}, {2}, {2}{{insertValue}})
                 """;
 
@@ -213,6 +229,7 @@ public abstract class EmployeeCatalogController(AttendanceDbContext db, Employee
                 """;
         }
 
+        public AuditedTable AuditTable { get; }
         public string Noun { get; }
         public string InUseMessage { get; }
         public bool IsRequestType { get; }

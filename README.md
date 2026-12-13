@@ -23,6 +23,10 @@ dotnet run --project backend --launch-profile http
 
 Mở `http://localhost:5175/health/db` để kiểm tra kết nối SQL Server và `http://localhost:5175/openapi/v1.json` để xem tài liệu API trong môi trường phát triển.
 
+API đăng nhập `POST /api/auth/login` nhận tối đa 10 yêu cầu trong mỗi cửa sổ 60 giây cho một địa chỉ IP mà backend nhìn thấy. Yêu cầu vượt ngưỡng trả về HTTP 429 và thời gian chờ qua `Retry-After`. Bộ đếm lưu trong bộ nhớ của tiến trình backend. Khi triển khai qua reverse proxy, cấu hình xác thực proxy và địa chỉ client trước khi dùng ngưỡng này cho nhiều người dùng.
+
+Lần sai thứ 3 của cùng một tài khoản khóa đăng nhập 30 giây. Sau khi hết khóa, bộ đếm tiếp tục từ 3. Lần sai thứ 5 khóa 60 giây. Các yêu cầu trong thời gian khóa trả HTTP 423 và `Retry-After`; bộ đếm không tăng. Đăng nhập đúng, hết đợt khóa 60 giây, hoặc 15 phút không có lần sai mới sẽ bắt đầu lại chu kỳ. Bộ đếm theo tài khoản nằm trong bộ nhớ của tiến trình backend.
+
 ## Web quản trị
 
 Dùng Node.js 22.12 trở lên.

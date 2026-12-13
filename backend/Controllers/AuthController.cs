@@ -1,9 +1,11 @@
 using System.Globalization;
 using System.Security.Claims;
+using AttendanceApp.Auth;
 using AttendanceApp.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -16,9 +18,15 @@ namespace AttendanceApp.Controllers;
 [Route("api/auth")]
 public sealed class AuthController(
     AttendanceDbContext db,
-    TokenValidationParameters jwt) : ControllerBase
+    TokenValidationParameters jwt,
+    LoginAttemptTracker loginAttempts) : ControllerBase
 {
+    public const string LoginRateLimitPolicy = "auth-login";
+
     [HttpPost("login")]
+    [EnableRateLimiting(LoginRateLimitPolicy)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType(StatusCodes.Status423Locked)]
     [AllowAnonymous]
     public async Task<IActionResult> Login(LoginRequest request, CancellationToken ct)
     {
@@ -39,29 +47,17 @@ public sealed class AuthController(
               AND e.deleted = 0
             """).SingleOrDefaultAsync(ct);
 
-        if (employee is null ||
-            employee.PasswordHash == "DEV_PLACEHOLDER_SET_BY_BACKEND")
-        {
-            return Unauthorized();
-        }
+        var attemptKey = employee is null ? $"unknown:{username.ToUpperInvariant()}"
+            : $"employee:{employee.Id.ToString(CultureInfo.InvariantCulture)}";
+        if (loginAttempts.RetryAfter(attemptKey) is { } remaining)
+            return TemporarilyLocked(remaining);
 
-        var hasher = new PasswordHasher<string>();
-        PasswordVerificationResult verification;
+        var verified = employee is not null && VerifyPassword(employee, password);
+        if (loginAttempts.RecordResult(attemptKey, verified) is { } retryAfter)
+            return TemporarilyLocked(retryAfter);
 
-        try
-        {
-            verification = hasher.VerifyHashedPassword(
-                employee.Username, employee.PasswordHash, password);
-        }
-        catch (FormatException)
-        {
+        if (!verified || employee is null)
             return Unauthorized();
-        }
-
-        if (verification == PasswordVerificationResult.Failed)
-        {
-            return Unauthorized();
-        }
 
         if (employee.IsLocked)
         {
@@ -91,6 +87,31 @@ public sealed class AuthController(
 
         return Ok(CreateTokenPair(
             employee.Id, employee.Username, employee.RoleCode, refreshToken, sessionIds.Single()));
+    }
+
+    private static bool VerifyPassword(LoginEmployee employee, string password)
+    {
+        if (employee.PasswordHash == "DEV_PLACEHOLDER_SET_BY_BACKEND")
+            return false;
+
+        try
+        {
+            return new PasswordHasher<string>().VerifyHashedPassword(
+                employee.Username, employee.PasswordHash, password) != PasswordVerificationResult.Failed;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    private ObjectResult TemporarilyLocked(TimeSpan retryAfter)
+    {
+        Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
+            .ToString(CultureInfo.InvariantCulture);
+        return Problem(statusCode: StatusCodes.Status423Locked,
+            title: "Tài khoản đang tạm khóa đăng nhập.",
+            detail: "Vui lòng chờ hết thời gian khóa rồi thử lại.");
     }
 
     [HttpGet("me")]

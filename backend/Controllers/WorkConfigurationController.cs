@@ -13,6 +13,7 @@ public abstract class WorkConfigurationController<TInput, TItem>(AttendanceDbCon
     where TInput : class where TItem : class
 {
     protected AttendanceDbContext Db { get; } = db;
+    private protected abstract AuditedTable AuditTable { get; }
     protected abstract string DuplicateMessage { get; }
     protected abstract string InUseMessage { get; }
     protected abstract IOrderedQueryable<TItem> Search(string? keyword);
@@ -38,7 +39,12 @@ public abstract class WorkConfigurationController<TInput, TItem>(AttendanceDbCon
         if (Actor is not long actor) return Forbid();
         try
         {
-            await Db.Database.ExecuteSqlAsync(Insert(input, actor), ct);
+            await using var transaction = await Db.Database.BeginTransactionAsync(ct);
+            var ids = await Db.Database.SqlQuery<long>(Insert(input, actor)).ToListAsync(ct);
+            var id = ids.Single();
+            var after = await Db.AuditSnapshotAsync(AuditTable, id, ct);
+            await Db.WriteAuditAsync(HttpContext, actor, "CREATE", AuditTable, id, null, after, ct);
+            await transaction.CommitAsync(ct);
             return StatusCode(StatusCodes.Status201Created);
         }
         catch (SqlException error) when (error.Number is 2601 or 2627)
@@ -54,8 +60,14 @@ public abstract class WorkConfigurationController<TInput, TItem>(AttendanceDbCon
         if (Actor is not long actor) return Forbid();
         try
         {
+            await using var transaction = await Db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            var before = await Db.AuditSnapshotAsync(AuditTable, id, ct);
             var changed = await Db.Database.ExecuteSqlAsync(Edit(id, input, actor), ct);
-            return changed == 0 ? NotFound() : NoContent();
+            if (changed == 0) return NotFound();
+            var after = await Db.AuditSnapshotAsync(AuditTable, id, ct);
+            await Db.WriteAuditAsync(HttpContext, actor, "UPDATE", AuditTable, id, before, after, ct);
+            await transaction.CommitAsync(ct);
+            return NoContent();
         }
         catch (SqlException error) when (error.Number is 2601 or 2627)
         {
@@ -71,6 +83,7 @@ public abstract class WorkConfigurationController<TInput, TItem>(AttendanceDbCon
         try
         {
             await using var transaction = await Db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            var before = await Db.AuditSnapshotAsync(AuditTable, id, ct);
             var changed = await Db.Database.ExecuteSqlAsync(DeleteUnused(id, actor), ct);
             if (changed == 0)
             {
@@ -78,6 +91,7 @@ public abstract class WorkConfigurationController<TInput, TItem>(AttendanceDbCon
                     ? Problem(statusCode: StatusCodes.Status409Conflict, detail: InUseMessage)
                     : NotFound();
             }
+            await Db.WriteAuditAsync(HttpContext, actor, "DELETE", AuditTable, id, before, null, ct);
             await transaction.CommitAsync(ct);
             return NoContent();
         }
