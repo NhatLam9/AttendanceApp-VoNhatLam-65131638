@@ -14,6 +14,21 @@ namespace AttendanceApp.Controllers;
 [Route("api/requests/leave")]
 public sealed class LeaveRequestsController(AttendanceDbContext db) : ControllerBase
 {
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<EmployeeLeaveRequest>>> List(CancellationToken ct)
+    {
+        if (!long.TryParse(User.FindFirst("sub")?.Value, out var employeeId) || employeeId <= 0)
+            return Forbid();
+
+        return await db.Database.SqlQuery<EmployeeLeaveRequest>($"""
+            SELECT r.id AS Id, r.request_code AS RequestCode, r.from_date AS FromDate, r.to_date AS ToDate,
+                   r.leave_days AS LeaveDays, r.reason AS Reason, r.status AS Status, r.reject_reason AS RejectReason
+            FROM dbo.requests AS r
+            JOIN dbo.request_types AS t ON t.id = r.request_type_id
+            WHERE r.employee_id = {employeeId} AND r.deleted = 0 AND t.type_code = N'LEAVE'
+            """).OrderByDescending(row => row.Id).ToListAsync(ct);
+    }
+
     [HttpPost]
     [ProducesResponseType(typeof(LeaveRequestCreated), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -139,3 +154,6 @@ public sealed class CreateLeaveRequest : IValidatableObject
 
 public sealed record LeaveRequestCreated(long Id, string RequestCode, DateOnly FromDate, DateOnly ToDate,
     int LeaveDays, string Status);
+
+public sealed record EmployeeLeaveRequest(long Id, string RequestCode, DateOnly FromDate, DateOnly ToDate,
+    decimal LeaveDays, string Reason, string Status, string? RejectReason);

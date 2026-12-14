@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'attendance_api.dart';
 import 'attendance_history_page.dart';
 import 'clock_page.dart';
+import 'leave_page.dart';
 
 enum SchedulePeriod { week, month }
 
@@ -95,7 +96,7 @@ class _SchedulePageState extends State<SchedulePage> {
     _load();
   }
 
-  Future<void> _openAttendancePage(Widget page) async {
+  Future<void> _openEmployeePage(Widget page) async {
     final expired = await Navigator.of(context)
         .push<bool>(MaterialPageRoute(builder: (context) => page));
     if (mounted && expired == true) {
@@ -204,7 +205,7 @@ class _SchedulePageState extends State<SchedulePage> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
-              // Hàng thao tác nhanh: mã nhân viên + Lịch sử + Chấm công
+              // Mã nhân viên và thao tác nhanh
               Wrap(
                 alignment: WrapAlignment.spaceBetween,
                 crossAxisAlignment: WrapCrossAlignment.center,
@@ -248,7 +249,7 @@ class _SchedulePageState extends State<SchedulePage> {
                       OutlinedButton.icon(
                         onPressed: busy
                             ? null
-                            : () => _openAttendancePage(
+                            : () => _openEmployeePage(
                                 AttendanceHistoryPage(session: widget.session),
                               ),
                         style: OutlinedButton.styleFrom(
@@ -268,10 +269,19 @@ class _SchedulePageState extends State<SchedulePage> {
                           style: TextStyle(fontSize: 13),
                         ),
                       ),
+                      OutlinedButton.icon(
+                        onPressed: busy
+                            ? null
+                            : () => _openEmployeePage(
+                                LeavePage(session: widget.session),
+                              ),
+                        icon: const Icon(Icons.event_busy_outlined, size: 16),
+                        label: const Text('Xin nghỉ phép'),
+                      ),
                       FilledButton.icon(
                         onPressed: busy
                             ? null
-                            : () => _openAttendancePage(
+                            : () => _openEmployeePage(
                                 ClockPage(session: widget.session),
                               ),
                         style: FilledButton.styleFrom(

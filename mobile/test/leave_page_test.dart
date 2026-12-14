@@ -1,0 +1,100 @@
+import 'dart:convert';
+
+import 'package:attendance_mobile/attendance_api.dart';
+import 'package:attendance_mobile/leave_page.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  testWidgets(
+    'keeps the form on conflict and displays the saved pending leave',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      Map<String, dynamic>? saved;
+      var attempts = 0;
+      var reads = 0;
+
+      http.Response response(Object data, [int status = 200]) => http.Response(
+        jsonEncode(data),
+        status,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+
+      final client = MockClient((request) async {
+        switch (request.url.path) {
+          case '/api/auth/login':
+            return response({
+              'accessToken': 'access',
+              'refreshToken': 'refresh',
+            });
+          case '/api/auth/me':
+            return response({'role': 'EMPLOYEE', 'username': 'nv01'});
+          case '/api/requests/leave':
+            expect(request.headers['Authorization'], 'Bearer access');
+            if (request.method == 'GET') {
+              reads++;
+              return response(saved == null ? [] : [saved!]);
+            }
+            expect(request.method, 'POST');
+            final payload = jsonDecode(request.body) as Map<String, dynamic>;
+            expect(payload.keys.toSet(), {'fromDate', 'toDate', 'reason'});
+            expect(payload['fromDate'], matches(r'^\d{4}-\d{2}-\d{2}$'));
+            expect(payload['toDate'], payload['fromDate']);
+            expect(payload['reason'], 'Việc gia đình');
+            if (++attempts == 1) {
+              return response({
+                'detail': 'Quỹ phép còn khả dụng không đủ.',
+              }, 409);
+            }
+            final result = {
+              'id': 17,
+              'requestCode': 'REQ-17',
+              'fromDate': payload['fromDate'],
+              'toDate': payload['toDate'],
+              'leaveDays': 1,
+              'status': 'Pending',
+            };
+            saved = {...result, 'reason': payload['reason']};
+            return response(result, 201);
+          default:
+            fail('Unexpected request: ${request.method} ${request.url.path}');
+        }
+      });
+      addTearDown(client.close);
+
+      final session = AttendanceSession(
+        AttendanceApi(client: client, endpoint: 'https://attendance.test'),
+      );
+      await session.signIn('nv01', 'test-password');
+      await tester.pumpWidget(MaterialApp(home: LeavePage(session: session)));
+      await tester.pumpAndSettle();
+      expect(find.text('Bạn chưa có đơn nghỉ phép.'), findsOneWidget);
+
+      await tester.tap(find.text('Chọn ngày bắt đầu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chọn'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), 'Việc gia đình');
+
+      await tester.tap(find.text('Gửi đơn'));
+      await tester.pumpAndSettle();
+      expect(find.text('Quỹ phép còn khả dụng không đủ.'), findsOneWidget);
+      expect(find.text('Việc gia đình'), findsOneWidget);
+
+      await tester.tap(find.text('Gửi đơn'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chờ duyệt'), findsOneWidget);
+      expect(find.textContaining('REQ-17'), findsOneWidget);
+      expect(find.text('Chọn ngày bắt đầu'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Tải lại đơn nghỉ phép'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Việc gia đình'), findsOneWidget);
+      expect(reads, 2);
+      expect(attempts, 2);
+    },
+  );
+}

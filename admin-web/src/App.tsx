@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, ConfigProvider, Descriptions, Form, Input, Tag, Typography } from 'antd'
 import {
   CalendarOutlined,
+  FileTextOutlined,
   FolderOutlined,
   HistoryOutlined,
   LogoutOutlined,
@@ -17,6 +18,7 @@ import { getProfile, login, logout, refresh } from './auth'
 import type { Credentials, Profile, Tokens } from './auth'
 
 const AttendanceHistoryPage = lazy(() => import('./AttendanceHistoryPage'))
+const LeaveRequestsPage = lazy(() => import('./LeaveRequestsPage'))
 const EmployeesPage = lazy(() => import('./EmployeesPage'))
 const CatalogPage = lazy(() => import('./CatalogPage'))
 const ShiftAssignmentsPage = lazy(() => import('./ShiftAssignmentsPage'))
@@ -302,6 +304,15 @@ export default function App() {
               >
                 Lịch sử ghi nhận
               </Button>
+              <Button
+                {...navBtn(section === 'leave-requests')}
+                icon={<FileTextOutlined />}
+                aria-current={section === 'leave-requests' ? 'page' : undefined}
+                disabled={busy}
+                onClick={() => navigate({ section: 'leave-requests' })}
+              >
+                Đơn nghỉ phép
+              </Button>
             </nav>
           )}
           {session && (
@@ -324,6 +335,8 @@ export default function App() {
                 ? <ShiftAssignmentsPage key={pageKey} accessToken={session.tokens.accessToken} initialFilters={current.filters} />
                 : section === 'attendance-history'
                 ? <AttendanceHistoryPage accessToken={session.tokens.accessToken} />
+                : section === 'leave-requests'
+                ? <LeaveRequestsPage accessToken={session.tokens.accessToken} />
                 : section === 'employees'
                 ? <EmployeesPage key={pageKey} accessToken={session.tokens.accessToken} currentEmployeeId={session.profile.employeeId}
                     initialFilters={current.filters}

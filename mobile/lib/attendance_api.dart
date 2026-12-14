@@ -115,6 +115,29 @@ class AttendanceToday {
   final List<AttendanceShift> shifts;
 }
 
+class LeaveRequest {
+  LeaveRequest.fromJson(Map<String, dynamic> json, {String? submittedReason})
+    : id = json['id'] as int,
+      code = json['requestCode'] as String,
+      from = json['fromDate'] as String,
+      to = json['toDate'] as String,
+      days = json['leaveDays'] as num,
+      reason = submittedReason ?? json['reason'] as String,
+      status = json['status'] as String,
+      rejectReason = json['rejectReason'] as String?;
+
+  final int id;
+  final String code;
+  final String from;
+  final String to;
+  final num days;
+  final String reason;
+  final String status;
+  final String? rejectReason;
+}
+
+const _leavePath = '/api/requests/leave';
+
 class AttendanceApi {
   AttendanceApi({required this._client, required this._endpoint});
 
@@ -169,6 +192,11 @@ class AttendanceApi {
           'Chưa nhận được xác nhận chấm công. Hãy tải lại để kiểm tra kết quả trước khi thử lại.',
         );
       }
+      if (method == 'POST' && path == _leavePath) {
+        throw const ApiFailure(
+          'Chưa nhận được xác nhận gửi đơn. Hãy tải lại danh sách để kiểm tra.',
+        );
+      }
       throw const ApiFailure('Máy chủ phản hồi chậm. Hãy thử lại.');
     } on http.ClientException {
       throw const ApiFailure(
@@ -178,7 +206,7 @@ class AttendanceApi {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return response;
     }
-    if (path.startsWith('/api/me/attendance') &&
+    if ((path.startsWith('/api/me/attendance') || path == _leavePath) &&
         const {400, 404, 409, 422}.contains(response.statusCode)) {
       String? detail;
       try {
@@ -330,6 +358,31 @@ class AttendanceApi {
     (json) => AttendancePunch.fromJson(json as Map<String, dynamic>),
   );
 
+  Future<List<LeaveRequest>> leaveRequests(String access) async => _decode(
+    await _request('GET', _leavePath, access: access),
+    (json) => (json as List<dynamic>)
+        .map((row) => LeaveRequest.fromJson(row as Map<String, dynamic>))
+        .toList(),
+  );
+
+  Future<LeaveRequest> submitLeave(
+    String access,
+    String from,
+    String to,
+    String reason,
+  ) async => _decode(
+    await _request(
+      'POST',
+      _leavePath,
+      access: access,
+      body: {'fromDate': from, 'toDate': to, 'reason': reason},
+    ),
+    (json) => LeaveRequest.fromJson(
+      json as Map<String, dynamic>,
+      submittedReason: reason,
+    ),
+  );
+
   Future<void> logout(String token) async {
     await _request('POST', '/api/auth/logout', body: {'refreshToken': token});
   }
@@ -402,6 +455,11 @@ class AttendanceSession {
       qrCode: qrCode,
     ),
   );
+
+  Future<List<LeaveRequest>> leaveRequests() => _authorized(api.leaveRequests);
+
+  Future<LeaveRequest> submitLeave(String from, String to, String reason) =>
+      _authorized((access) => api.submitLeave(access, from, to, reason));
 
   Future<T> _authorized<T>(Future<T> Function(String access) request) async {
     final tokens = _current;

@@ -1,0 +1,264 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'attendance_api.dart';
+
+String _dateLabel(String date) => date.split('-').reversed.join('/');
+String _isoDate(DateTime date) => date.toIso8601String().split('T').first;
+
+class LeavePage extends StatefulWidget {
+  const LeavePage({super.key, required this.session});
+
+  final AttendanceSession session;
+
+  @override
+  State<LeavePage> createState() => _LeavePageState();
+}
+
+class _LeavePageState extends State<LeavePage> {
+  final _form = GlobalKey<FormState>();
+  final _reason = TextEditingController();
+  DateTime? _from;
+  DateTime? _to;
+  List<LeaveRequest> _requests = [];
+  bool _loading = false;
+  bool _submitting = false;
+  String? _listError;
+  String? _submitError;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  bool _sessionExpired(ApiFailure error) {
+    if (error.status != 401) return false;
+    if (ModalRoute.of(context)?.isCurrent == true) {
+      Navigator.of(context).pop(true);
+    }
+    return true;
+  }
+
+  Future<void> _load() async {
+    if (_loading || _submitting) return;
+    setState(() {
+      _loading = true;
+      _listError = null;
+    });
+    try {
+      final requests = await widget.session.leaveRequests();
+      if (mounted) setState(() => _requests = requests);
+    } on ApiFailure catch (error) {
+      if (mounted && !_sessionExpired(error)) {
+        setState(() => _listError = error.message);
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _pickDate({required bool start}) async {
+    final now = DateTime.now().toUtc().add(const Duration(hours: 7));
+    final today = DateTime(now.year, now.month, now.day);
+    final first = start ? DateTime(1) : _from!;
+    final last = DateTime(start ? 9999 : first.year, 12, 31);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: start ? _from ?? today : _to ?? first,
+      firstDate: first,
+      lastDate: last,
+      currentDate: today,
+      helpText: start ? 'Chọn ngày bắt đầu' : 'Chọn ngày kết thúc',
+      cancelText: 'Hủy',
+      confirmText: 'Chọn',
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      if (start) {
+        _from = picked;
+        if (_to == null || _to!.isBefore(picked) || _to!.year != picked.year) {
+          _to = picked;
+        }
+      } else {
+        _to = picked;
+      }
+    });
+  }
+
+  Future<void> _submit() async {
+    if (_loading || _submitting || !_form.currentState!.validate()) return;
+    final from = _from;
+    final to = _to;
+    if (from == null || to == null) {
+      setState(() => _submitError = 'Chọn khoảng ngày xin nghỉ.');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _submitError = null;
+    });
+    try {
+      final request = await widget.session.submitLeave(
+        _isoDate(from),
+        _isoDate(to),
+        _reason.text.trim(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _requests = [
+          request,
+          ..._requests.where((item) => item.id != request.id),
+        ];
+        _from = null;
+        _to = null;
+        _reason.clear();
+      });
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Đã gửi đơn nghỉ phép.')));
+    } on ApiFailure catch (error) {
+      if (mounted && !_sessionExpired(error)) {
+        setState(() => _submitError = error.message);
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final busy = _loading || _submitting;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Xin nghỉ phép'),
+        actions: [
+          IconButton(
+            onPressed: busy ? null : _load,
+            tooltip: 'Tải lại đơn nghỉ phép',
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: _load,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            children: [
+              Form(
+                key: _form,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _submitting
+                          ? null
+                          : () => _pickDate(start: true),
+                      icon: const Icon(Icons.calendar_today_outlined),
+                      label: Text(
+                        _from == null
+                            ? 'Chọn ngày bắt đầu'
+                            : 'Từ ngày ${_dateLabel(_isoDate(_from!))}',
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _submitting || _from == null
+                          ? null
+                          : () => _pickDate(start: false),
+                      icon: const Icon(Icons.event_outlined),
+                      label: Text(
+                        _to == null
+                            ? 'Chọn ngày kết thúc'
+                            : 'Đến ngày ${_dateLabel(_isoDate(_to!))}',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _reason,
+                      enabled: !_submitting,
+                      maxLength: 500,
+                      minLines: 3,
+                      maxLines: 5,
+                      decoration: const InputDecoration(
+                        labelText: 'Lý do nghỉ phép',
+                      ),
+                      validator: (value) {
+                        final length = (value ?? '').trim().length;
+                        if (length == 0) return 'Nhập lý do nghỉ phép.';
+                        if (length > 500) return 'Lý do tối đa 500 ký tự.';
+                        return null;
+                      },
+                    ),
+                    if (_submitError case final String message)
+                      Text(
+                        message,
+                        style: TextStyle(color: theme.colorScheme.error),
+                      ),
+                    FilledButton(
+                      onPressed: busy ? null : _submit,
+                      child: Text(_submitting ? 'Đang gửi…' : 'Gửi đơn'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+              Text('Đơn đã gửi', style: theme.textTheme.titleMedium),
+              if (_loading) const LinearProgressIndicator(),
+              if (_listError case final String message)
+                Text(message, style: TextStyle(color: theme.colorScheme.error)),
+              if (!_loading && _listError == null && _requests.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text('Bạn chưa có đơn nghỉ phép.'),
+                ),
+              for (final request in _requests) _LeaveCard(request: request),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LeaveCard extends StatelessWidget {
+  const _LeaveCard({required this.request});
+
+  final LeaveRequest request;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = switch (request.status) {
+      'Pending' => 'Chờ duyệt',
+      'Approved' => 'Đã duyệt',
+      'Rejected' => 'Từ chối',
+      'Cancelled' => 'Đã hủy',
+      _ => request.status,
+    };
+    final days = request.days;
+    final formattedDays = days == days.round()
+        ? days.round().toString()
+        : '$days';
+    return Card(
+      child: ListTile(
+        title: Text(status),
+        subtitle: Text(
+          [
+            request.code,
+            '${_dateLabel(request.from)} – ${_dateLabel(request.to)} · $formattedDays ngày',
+            request.reason,
+            if (request.rejectReason case final String reason)
+              'Lý do từ chối: $reason',
+          ].join('\n'),
+        ),
+      ),
+    );
+  }
+}

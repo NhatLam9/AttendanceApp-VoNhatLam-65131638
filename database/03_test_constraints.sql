@@ -11,6 +11,10 @@ GO
 
 DECLARE @r TABLE (id INT IDENTITY(1,1), test NVARCHAR(200), passed BIT);
 DECLARE @ok BIT;
+DECLARE @restore_xact_abort BIT = CASE WHEN (@@OPTIONS & 16384) = 16384 THEN 1 ELSE 0 END;
+
+-- Các lỗi ràng buộc dự kiến phải cho phép tiếp tục trong cùng giao dịch.
+SET XACT_ABORT OFF;
 
 BEGIN TRAN;
 
@@ -153,6 +157,7 @@ END CATCH
 INSERT @r VALUES (N'T18 Chặn quỹ phép đang hiệu lực dùng vượt tổng số ngày', @ok);
 
 ROLLBACK TRAN;
+IF @restore_xact_abort = 1 SET XACT_ABORT ON;
 
 SELECT test AS phep_thu, CASE WHEN passed = 1 THEN 'PASS' ELSE 'FAIL' END AS ket_qua FROM @r ORDER BY id;
 SELECT CONCAT(SUM(CAST(passed AS INT)), '/', COUNT(*), ' phép thử PASS') AS tong_ket FROM @r;

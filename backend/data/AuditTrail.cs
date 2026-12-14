@@ -16,7 +16,7 @@ internal static class AuditTrail
         AuditedTable.Shifts => ("shifts", "shift_code, shift_name, start_time, end_time, late_grace_min, early_leave_grace_min"),
         AuditedTable.WorkLocations => ("work_locations", "location_name, address, latitude, longitude, radius_m"),
         AuditedTable.ShiftAssignments => ("shift_assignments", "employee_id, shift_id, work_location_id, work_date"),
-        AuditedTable.Requests => ("requests", "request_code, employee_id, request_type_id, from_date, to_date, leave_days, status"),
+        AuditedTable.Requests => ("requests", "request_code, employee_id, request_type_id, from_date, to_date, leave_days, status, approver_employee_id, approved_date"),
         _ => throw new ArgumentOutOfRangeException(nameof(table))
     };
 
