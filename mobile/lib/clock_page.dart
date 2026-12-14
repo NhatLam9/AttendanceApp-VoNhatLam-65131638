@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'attendance_api.dart';
+import 'attendance_format.dart';
 import 'attendance_location_map.dart';
 
 class ClockPage extends StatefulWidget {
@@ -228,22 +229,8 @@ class _ClockPageState extends State<ClockPage> {
   String _shiftHours(AttendanceShift shift) =>
       '${shift.start.substring(0, 5)} – ${shift.end.substring(0, 5)}';
 
-  String _clockTime(DateTime value) {
-    final time = value.toUtc().add(const Duration(hours: 7));
-    final hour = time.hour.toString().padLeft(2, '0');
-    final minute = time.minute.toString().padLeft(2, '0');
-    return '$hour:$minute';
-  }
-
-  String _punchText(String label, AttendancePunch punch) {
-    final status = switch (punch.status) {
-      'Late' => 'Đi muộn (${punch.lateMinutes} phút)',
-      'EarlyLeave' => 'Về sớm',
-      'OnTime' => 'Đúng giờ',
-      _ => 'Đã ghi nhận',
-    };
-    return '$label ${_clockTime(punch.checkTime)} · $status';
-  }
+  String _punchText(String label, AttendancePunch punch) =>
+      '$label ${formatVietnamTime(punch.checkTime)} · ${attendanceStatusLabel(punch)}';
 
   Widget _panel(Widget child) => Card(
     margin: EdgeInsets.zero,
@@ -410,8 +397,8 @@ class _ClockPageState extends State<ClockPage> {
                 if (position != null)
                   Text(
                     position.accuracy.isFinite && position.accuracy > 0
-                        ? 'GPS lúc ${_clockTime(position.timestamp)} · Sai số khoảng ${position.accuracy.round()} m'
-                        : 'GPS lúc ${_clockTime(position.timestamp)}',
+                        ? 'GPS lúc ${formatVietnamTime(position.timestamp)} · Sai số khoảng ${position.accuracy.round()} m'
+                        : 'GPS lúc ${formatVietnamTime(position.timestamp)}',
                     style: theme.textTheme.bodySmall,
                   ),
               ],

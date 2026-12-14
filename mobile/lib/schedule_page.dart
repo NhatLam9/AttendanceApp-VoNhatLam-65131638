@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'attendance_api.dart';
+import 'attendance_history_page.dart';
 import 'clock_page.dart';
 
 enum SchedulePeriod { week, month }
@@ -94,12 +95,9 @@ class _SchedulePageState extends State<SchedulePage> {
     _load();
   }
 
-  Future<void> _openAttendance() async {
-    final expired = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (context) => ClockPage(session: widget.session),
-      ),
-    );
+  Future<void> _openAttendancePage(Widget page) async {
+    final expired = await Navigator.of(context)
+        .push<bool>(MaterialPageRoute(builder: (context) => page));
     if (mounted && expired == true) {
       widget.onSignedOut('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
     }
@@ -139,7 +137,9 @@ class _SchedulePageState extends State<SchedulePage> {
         title: const Text('Lịch làm việc'),
         actions: [
           TextButton(
-            onPressed: busy ? null : _openAttendance,
+            onPressed: busy
+                ? null
+                : () => _openAttendancePage(ClockPage(session: widget.session)),
             child: const Text('Chấm công'),
           ),
           IconButton(
@@ -157,7 +157,19 @@ class _SchedulePageState extends State<SchedulePage> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
               Text(widget.username, style: theme.textTheme.titleMedium),
-              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: busy
+                      ? null
+                      : () => _openAttendancePage(
+                          AttendanceHistoryPage(session: widget.session),
+                        ),
+                  icon: const Icon(Icons.history),
+                  label: const Text('Lịch sử chấm công'),
+                ),
+              ),
+              const SizedBox(height: 4),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,

@@ -56,6 +56,21 @@ class AttendancePunch {
   final String status;
   final DateTime checkTime;
   final int lateMinutes;
+
+  static AttendancePunch? read(Object? value) => value == null
+      ? null
+      : AttendancePunch.fromJson(value as Map<String, dynamic>);
+}
+
+class AttendanceHistoryShift {
+  AttendanceHistoryShift.fromJson(Map<String, dynamic> json)
+    : shift = WorkShift.fromJson(json),
+      checkIn = AttendancePunch.read(json['checkIn']),
+      checkOut = AttendancePunch.read(json['checkOut']);
+
+  final WorkShift shift;
+  final AttendancePunch? checkIn;
+  final AttendancePunch? checkOut;
 }
 
 class AttendanceShift {
@@ -70,8 +85,8 @@ class AttendanceShift {
       locationLongitude = (json['locationLongitude'] as num).toDouble(),
       locationRadiusMeters = json['locationRadiusMeters'] as int,
       checkInOpen = json['checkInOpen'] as bool,
-      checkIn = _readPunch(json['checkIn']),
-      checkOut = _readPunch(json['checkOut']);
+      checkIn = AttendancePunch.read(json['checkIn']),
+      checkOut = AttendancePunch.read(json['checkOut']);
 
   final int id;
   final String name;
@@ -85,10 +100,6 @@ class AttendanceShift {
   final bool checkInOpen;
   AttendancePunch? checkIn;
   AttendancePunch? checkOut;
-
-  static AttendancePunch? _readPunch(Object? value) => value == null
-      ? null
-      : AttendancePunch.fromJson(value as Map<String, dynamic>);
 }
 
 class AttendanceToday {
@@ -277,6 +288,24 @@ class AttendanceApi {
     (json) => AttendanceToday.fromJson(json as Map<String, dynamic>),
   );
 
+  Future<List<AttendanceHistoryShift>> attendanceHistory(
+    String access,
+    int year,
+    int month,
+  ) async => _decode(
+    await _request(
+      'GET',
+      '/api/me/attendance/history',
+      access: access,
+      query: {'year': '$year', 'month': '$month'},
+    ),
+    (json) => (json as List<dynamic>)
+        .map(
+          (row) => AttendanceHistoryShift.fromJson(row as Map<String, dynamic>),
+        )
+        .toList(),
+  );
+
   Future<AttendancePunch> punch(
     String access,
     int assignmentId,
@@ -351,6 +380,9 @@ class AttendanceSession {
       _authorized((access) => api.schedule(access, from, to));
 
   Future<AttendanceToday> attendanceToday() => _authorized(api.attendanceToday);
+
+  Future<List<AttendanceHistoryShift>> attendanceHistory(int year, int month) =>
+      _authorized((access) => api.attendanceHistory(access, year, month));
 
   Future<AttendancePunch> punch(
     int assignmentId,

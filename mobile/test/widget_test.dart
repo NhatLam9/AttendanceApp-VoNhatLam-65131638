@@ -97,6 +97,41 @@ void main() {
                 },
               ],
             });
+          case '/api/me/attendance/history':
+            expect(request.headers['Authorization'], 'Bearer access-2');
+            final history = requests.where(
+              (item) => item.url.path == '/api/me/attendance/history',
+            );
+            final query = request.url.queryParameters;
+            expect(query.keys.toSet(), {'year', 'month'});
+            if (history.length > 1) {
+              final first = history.first.url.queryParameters;
+              final previous = DateTime(
+                int.parse(first['year']!),
+                int.parse(first['month']!) - 1,
+              );
+              expect(query, {
+                'year': '${previous.year}',
+                'month': '${previous.month}',
+              });
+              return jsonResponse([]);
+            }
+            return jsonResponse([
+              {
+                'workDate':
+                    "${query['year']}-${query['month']!.padLeft(2, '0')}-01",
+                'shiftName': 'Ca hành chính',
+                'startTime': '08:00:00',
+                'endTime': '17:00:00',
+                'locationName': 'Văn phòng chính',
+                'checkIn': {
+                  'status': 'Late',
+                  'checkTime': '2026-12-09T01:15:00Z',
+                  'lateMinutes': 15,
+                },
+                'checkOut': null,
+              },
+            ]);
           case '/api/auth/logout':
             expect(jsonDecode(request.body)['refreshToken'], 'refresh-2');
             return http.Response('', 204);
@@ -129,6 +164,20 @@ void main() {
     final monthTo = DateTime.parse(monthQuery['to']!);
     expect(monthFrom.day, 1);
     expect(monthTo, DateTime(monthFrom.year, monthFrom.month + 1, 0));
+
+    await tester.tap(find.text('Lịch sử chấm công'));
+    await tester.pumpAndSettle();
+    expect(find.text('Vào 08:15 · Đi muộn (15 phút)'), findsOneWidget);
+    expect(find.text('Ra · Chưa ghi nhận'), findsOneWidget);
+    await tester.tap(find.byTooltip('Tháng trước'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Chưa có lượt chấm công trong tháng này.'),
+      findsOneWidget,
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
     await tester.tap(find.text('Chấm công'));
     await tester.pumpAndSettle();
     expect(find.text('Vào 08:15 · Đi muộn (15 phút)'), findsOneWidget);
