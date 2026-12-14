@@ -18,7 +18,7 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
     public async Task<ActionResult<WorkConfigurationPage<ShiftAssignmentItem>>> List(
         [FromQuery] ShiftAssignmentQuery query, CancellationToken ct)
     {
-        var scope = await Scope(ct);
+        var scope = await AssignmentScope.ResolveAsync(db, User, ct);
         if (scope is null || !InScope(scope, query.DepartmentId)) return Forbid();
 
         var from = query.From.GetValueOrDefault();
@@ -55,7 +55,7 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
     [HttpGet("options")]
     public async Task<ActionResult<ShiftAssignmentOptions>> Options(CancellationToken ct)
     {
-        var scope = await Scope(ct);
+        var scope = await AssignmentScope.ResolveAsync(db, User, ct);
         if (scope is null) return Forbid();
 
         var departments = await db.Database.SqlQuery<EmployeeReferenceOption>($"""
@@ -77,7 +77,7 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
     public async Task<ActionResult<IReadOnlyList<AssignmentEmployeeOption>>> Employees(
         [FromQuery, StringLength(150)] string? keyword, CancellationToken ct)
     {
-        var scope = await Scope(ct);
+        var scope = await AssignmentScope.ResolveAsync(db, User, ct);
         if (scope is null) return Forbid();
 
         var employees = db.Database.SqlQuery<AssignmentEmployeeOption>($"""
@@ -103,7 +103,7 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-            var scope = await Scope(ct);
+            var scope = await AssignmentScope.ResolveAsync(db, User, ct);
             if (scope is null || !InScope(scope, input.DepartmentId)) return Forbid();
 
             var shift = await db.Database.SqlQuery<AssignmentShiftOption>($"""
@@ -193,7 +193,7 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-            var scope = await Scope(ct);
+            var scope = await AssignmentScope.ResolveAsync(db, User, ct);
             if (scope is null) return Forbid();
 
             var employeeId = await LockAssignmentEmployee(id, scope, ct);
@@ -248,7 +248,7 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-            var scope = await Scope(ct);
+            var scope = await AssignmentScope.ResolveAsync(db, User, ct);
             if (scope is null) return Forbid();
 
             if (await LockAssignmentEmployee(id, scope, ct) == 0) return AssignmentNotFound();
@@ -301,20 +301,6 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
         return null;
     }
 
-    private async Task<AssignmentScope?> Scope(CancellationToken ct)
-    {
-        if (!long.TryParse(User.FindFirst("sub")?.Value, out var actor) || actor <= 0) return null;
-        if (User.IsInRole("ADMIN") || User.IsInRole("HR")) return new AssignmentScope(actor, 0);
-        if (!User.IsInRole("MANAGER")) return null;
-
-        var departmentId = await db.Database.SqlQuery<long>($"""
-            SELECT d.id AS [Value]
-            FROM dbo.employees AS e JOIN dbo.departments AS d ON d.id = e.department_id
-            WHERE e.id = {actor} AND e.deleted = 0 AND e.is_locked = 0 AND d.deleted = 0
-            """).SingleOrDefaultAsync(ct);
-        return departmentId == 0 ? null : new AssignmentScope(actor, departmentId);
-    }
-
     private static bool InScope(AssignmentScope scope, long? departmentId) =>
         departmentId is null || scope.DepartmentId == 0 || scope.DepartmentId == departmentId;
 
@@ -323,8 +309,6 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
         ModelState.AddModelError(field, message);
         return ValidationProblem(ModelState);
     }
-
-    private sealed record AssignmentScope(long Actor, long DepartmentId);
 }
 
 public class ShiftAssignmentRange : IValidatableObject

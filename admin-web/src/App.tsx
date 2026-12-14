@@ -7,6 +7,7 @@ import { ApiError } from './api'
 import { getProfile, login, logout, refresh } from './auth'
 import type { Credentials, Profile, Tokens } from './auth'
 
+const AttendanceHistoryPage = lazy(() => import('./AttendanceHistoryPage'))
 const EmployeesPage = lazy(() => import('./EmployeesPage'))
 const CatalogPage = lazy(() => import('./CatalogPage'))
 const ShiftAssignmentsPage = lazy(() => import('./ShiftAssignmentsPage'))
@@ -229,6 +230,9 @@ export default function App() {
             </>}
             <Button type={showAssignments ? 'primary' : 'text'} aria-current={showAssignments ? 'page' : undefined}
               disabled={busy} onClick={() => { if (section !== 'assignments') navigate({ section: 'assignments' }) }}>Phân ca</Button>
+            <Button type={section === 'attendance-history' ? 'primary' : 'text'}
+              aria-current={section === 'attendance-history' ? 'page' : undefined}
+              disabled={busy} onClick={() => navigate({ section: 'attendance-history' })}>Lịch sử ghi nhận</Button>
           </nav>
         )}
         {session && <Button className="portal-sign-out" loading={busy} onClick={handleLogout}>Đăng xuất</Button>}
@@ -239,6 +243,8 @@ export default function App() {
           <Suspense fallback={<p role="status">Đang tải trang…</p>}>
             {section === 'assignments'
               ? <ShiftAssignmentsPage key={pageKey} accessToken={session.tokens.accessToken} initialFilters={current.filters} />
+              : section === 'attendance-history'
+              ? <AttendanceHistoryPage accessToken={session.tokens.accessToken} />
               : section === 'employees'
               ? <EmployeesPage key={pageKey} accessToken={session.tokens.accessToken} currentEmployeeId={session.profile.employeeId}
                   initialFilters={current.filters}

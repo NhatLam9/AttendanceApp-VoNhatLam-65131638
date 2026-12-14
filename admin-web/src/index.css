@@ -244,3 +244,32 @@ body {
 .request-template-fields dt { font-weight: 600; }
 .request-template-fields dd { margin: 0; }
 .request-template-signatures { margin-top: 24px; }
+
+.attendance-history-filters {
+  max-width: 640px;
+}
+
+.attendance-history-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 6px;
+  padding: 8px;
+  color: #253444;
+  background: #f5f7fa;
+  border: 1px solid #dce3ec;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.attendance-history-card.on-time {
+  color: #1e4c37;
+  background: #edf8f0;
+  border-color: #bedfc9;
+}
+
+.attendance-history-card.late {
+  color: #654600;
+  background: #fff6d8;
+  border-color: #efd58b;
+}

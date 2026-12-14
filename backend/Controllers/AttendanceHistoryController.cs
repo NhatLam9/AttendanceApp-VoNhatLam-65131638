@@ -1,0 +1,91 @@
+using System.ComponentModel.DataAnnotations;
+using AttendanceApp.Data;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace AttendanceApp.Controllers;
+
+[ApiController]
+[Authorize(Roles = "ADMIN,HR,MANAGER")]
+[Route("api/attendance-history")]
+public sealed class AttendanceHistoryController(AttendanceDbContext db) : ControllerBase
+{
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<AdminAttendanceShift>>> List(
+        [FromQuery] AttendanceHistoryQuery query, CancellationToken ct)
+    {
+        var scope = await AssignmentScope.ResolveAsync(db, User, ct);
+        if (scope is null) return Forbid();
+
+        var rows = db.Database.SqlQuery<HistoryRow>($"""
+            SELECT a.id AS Id, a.work_date AS WorkDate, e.employee_code AS EmployeeCode, e.full_name AS EmployeeName,
+                   s.shift_name AS ShiftName, s.start_time AS StartTime, s.end_time AS EndTime,
+                   l.location_name AS LocationName,
+                   ci.check_time AS CheckInUtc, ci.status AS CheckInStatus, ci.late_minutes AS LateMinutes,
+                   co.check_time AS CheckOutUtc, co.status AS CheckOutStatus
+            FROM dbo.shift_assignments AS a
+            JOIN dbo.employees AS e ON e.id = a.employee_id
+            JOIN dbo.shifts AS s ON s.id = a.shift_id
+            JOIN dbo.work_locations AS l ON l.id = a.work_location_id
+            OUTER APPLY (
+                SELECT TOP (1) log.check_time, log.status, log.late_minutes
+                FROM dbo.attendance_logs AS log
+                WHERE log.shift_assignment_id = a.id AND log.employee_id = a.employee_id
+                  AND log.check_type = 'IN' AND log.deleted = 0
+                ORDER BY log.check_time, log.id
+            ) AS ci
+            OUTER APPLY (
+                SELECT TOP (1) log.check_time, log.status
+                FROM dbo.attendance_logs AS log
+                WHERE log.shift_assignment_id = a.id AND log.employee_id = a.employee_id
+                  AND log.check_type = 'OUT' AND log.deleted = 0
+                ORDER BY log.check_time, log.id
+            ) AS co
+            WHERE a.deleted = 0 AND a.work_date BETWEEN {query.From.GetValueOrDefault()} AND {query.To.GetValueOrDefault()}
+              AND ({scope.DepartmentId} = 0 OR e.department_id = {scope.DepartmentId})
+              AND (ci.check_time IS NOT NULL OR co.check_time IS NOT NULL)
+            """);
+
+        if (query.Keyword?.Trim() is { Length: > 0 } keyword)
+            rows = rows.Where(row => row.EmployeeCode.Contains(keyword) || row.EmployeeName.Contains(keyword));
+        if (query.CheckInStatus is { } status)
+            rows = rows.Where(row => row.CheckInStatus == status);
+
+        var history = await rows.OrderBy(row => row.WorkDate).ThenBy(row => row.StartTime)
+            .ThenBy(row => row.EmployeeCode).ThenBy(row => row.Id).ToListAsync(ct);
+
+        return history.Select(row => new AdminAttendanceShift(
+            row.Id, row.WorkDate, row.EmployeeCode, row.EmployeeName, row.ShiftName,
+            row.StartTime, row.EndTime, row.LocationName,
+            ToPunch(row.CheckInUtc, row.CheckInStatus, row.LateMinutes.GetValueOrDefault()),
+            ToPunch(row.CheckOutUtc, row.CheckOutStatus, 0))).ToList();
+    }
+
+    private static AttendancePunch? ToPunch(DateTime? time, string? status, int lateMinutes) =>
+        time is DateTime utc && status is not null
+            ? new AttendancePunch(status, new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)), lateMinutes)
+            : null;
+
+    private sealed record HistoryRow(long Id, DateOnly WorkDate, string EmployeeCode, string EmployeeName,
+        string ShiftName, TimeOnly StartTime, TimeOnly EndTime, string LocationName, DateTime? CheckInUtc,
+        string? CheckInStatus, int? LateMinutes, DateTime? CheckOutUtc, string? CheckOutStatus);
+}
+
+public sealed class AttendanceHistoryQuery : IValidatableObject
+{
+    [Required] public DateOnly? From { get; init; }
+    [Required] public DateOnly? To { get; init; }
+    [StringLength(150)] public string? Keyword { get; init; }
+    [AllowedValues("OnTime", "Late", null)] public string? CheckInStatus { get; init; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (From is DateOnly from && To is DateOnly to && (to < from || to.DayNumber - from.DayNumber >= 7))
+            yield return new ValidationResult("Chọn khoảng ngày hợp lệ, tối đa 7 ngày.", [nameof(To)]);
+    }
+}
+
+public sealed record AdminAttendanceShift(long Id, DateOnly WorkDate, string EmployeeCode, string EmployeeName,
+    string ShiftName, TimeOnly StartTime, TimeOnly EndTime, string LocationName,
+    AttendancePunch? CheckIn, AttendancePunch? CheckOut);

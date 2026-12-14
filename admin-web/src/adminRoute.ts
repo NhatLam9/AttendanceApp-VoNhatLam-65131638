@@ -10,6 +10,7 @@ export type CatalogRoute = CatalogSection | ConfigurationSection
 
 export type AdminRoute =
   | { section: 'account' }
+  | { section: 'attendance-history' }
   | { section: 'employees'; filters?: EmployeeDetailFilters }
   | { section: 'assignments'; filters?: AssignmentDetailFilters }
   | CatalogRoute
@@ -30,6 +31,8 @@ export function readAdminRoute(hash = window.location.hash): AdminRoute {
   const params = new URLSearchParams(query)
 
   switch (section) {
+    case 'attendance-history':
+      return { section }
     case 'employees':
       return { section, filters: { departmentId: readId(params, 'departmentId'), positionId: readId(params, 'positionId') } }
     case 'assignments':
@@ -55,5 +58,5 @@ export function adminRouteHash(route: AdminRoute): string {
 }
 
 export function routeForRole(route: AdminRoute, canManage: boolean): AdminRoute {
-  return canManage || route.section === 'account' || route.section === 'assignments' ? route : accountRoute
+  return canManage || route.section === 'account' || route.section === 'assignments' || route.section === 'attendance-history' ? route : accountRoute
 }
