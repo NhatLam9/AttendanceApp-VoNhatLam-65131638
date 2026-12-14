@@ -44,9 +44,10 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
             ) AS co
             WHERE a.deleted = 0 AND a.work_date BETWEEN {query.From.GetValueOrDefault()} AND {query.To.GetValueOrDefault()}
               AND ({scope.DepartmentId} = 0 OR e.department_id = {scope.DepartmentId})
-              AND (ci.check_time IS NOT NULL OR co.check_time IS NOT NULL)
             """);
 
+        if (!query.IncludeScheduled)
+            rows = rows.Where(row => row.CheckInUtc != null || row.CheckOutUtc != null);
         if (query.Keyword?.Trim() is { Length: > 0 } keyword)
             rows = rows.Where(row => row.EmployeeCode.Contains(keyword) || row.EmployeeName.Contains(keyword));
         if (query.CheckInStatus is { } status)
@@ -76,6 +77,7 @@ public sealed class AttendanceHistoryQuery : IValidatableObject
 {
     [Required] public DateOnly? From { get; init; }
     [Required] public DateOnly? To { get; init; }
+    public bool IncludeScheduled { get; init; }
     [StringLength(150)] public string? Keyword { get; init; }
     [AllowedValues("OnTime", "Late", null)] public string? CheckInStatus { get; init; }
 

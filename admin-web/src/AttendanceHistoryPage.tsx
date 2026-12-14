@@ -6,7 +6,7 @@ import WeekGrid from './WeekGrid'
 import { ApiError } from './api'
 import { listAttendanceHistory } from './attendanceHistory'
 import type { AttendanceShift, HistoryFilters } from './attendanceHistory'
-import { addDays, currentDateRange, weekRange } from './shiftAssignments'
+import { addDays, currentDateRange, todayInVietnam, weekRange } from './shiftAssignments'
 import type { DateRange } from './shiftAssignments'
 
 const punchTime = new Intl.DateTimeFormat('vi-VN', {
@@ -14,6 +14,7 @@ const punchTime = new Intl.DateTimeFormat('vi-VN', {
 })
 
 const emptyMessage = 'Tuần này chưa có ghi nhận theo bộ lọc.'
+const refreshIntervalMs = 30_000
 
 function displayDate(date: string) {
   return date.split('-').reverse().join('/')
@@ -57,26 +58,46 @@ export default function AttendanceHistoryPage({ accessToken }: { accessToken: st
   const [form] = Form.useForm<HistoryFilters>()
   const [view, setView] = useState<'list' | 'week'>('week')
   const [query, setQuery] = useState<Query>(() => currentDateRange('week'))
-  const [result, setResult] = useState<{ query: Query; token: string; rows?: AttendanceShift[]; error?: string }>()
-  const loading = result?.query !== query || result.token !== accessToken
+  const [result, setResult] = useState<{ query: Query; token: string; view: typeof view; rows?: AttendanceShift[]; error?: string }>()
+  const loading = result?.query !== query || result.token !== accessToken || result.view !== view
   const rows = loading ? [] : result.rows ?? []
   const error = loading ? undefined : result.error
+  const today = todayInVietnam()
 
   useEffect(() => {
     const controller = new AbortController()
-    listAttendanceHistory(accessToken, query, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) setResult({ rows: data, query, token: accessToken })
-      })
-      .catch((failure: unknown) => {
+    let refreshTimer: number | undefined
+    let hasRows = false
+
+    async function load() {
+      try {
+        const data = await listAttendanceHistory(accessToken, { ...query, includeScheduled: view === 'week' }, controller.signal)
         if (controller.signal.aborted) return
+        hasRows = true
+        setResult({ rows: data, query, token: accessToken, view })
+      } catch (failure: unknown) {
+        if (controller.signal.aborted) return
+        const status = failure instanceof ApiError ? failure.status : undefined
+        if (hasRows && status !== 401 && status !== 403) return
+        hasRows = false
         let message = 'Không tải được lịch sử ghi nhận.'
-        if (failure instanceof ApiError && failure.status === 401) message = 'Phiên đã hết hạn. Vui lòng đăng nhập lại.'
-        if (failure instanceof ApiError && failure.status === 403) message = 'Bạn không có quyền xem lịch sử ghi nhận.'
-        setResult({ error: message, query, token: accessToken })
-      })
-    return () => controller.abort()
-  }, [accessToken, query])
+        if (status === 401) message = 'Phiên đã hết hạn. Vui lòng đăng nhập lại.'
+        if (status === 403) message = 'Bạn không có quyền xem lịch sử ghi nhận.'
+        setResult({ error: message, query, token: accessToken, view })
+      } finally {
+        const currentDate = todayInVietnam()
+        if (!controller.signal.aborted && view === 'week' && query.from <= currentDate && currentDate <= query.to) {
+          refreshTimer = window.setTimeout(load, refreshIntervalMs)
+        }
+      }
+    }
+
+    void load()
+    return () => {
+      controller.abort()
+      window.clearTimeout(refreshTimer)
+    }
+  }, [accessToken, query, view])
 
   function moveWeek(step: number) {
     setQuery((current) => ({ ...current, ...weekRange(addDays(current.from, step * 7)) }))
@@ -153,17 +174,22 @@ export default function AttendanceHistoryPage({ accessToken }: { accessToken: st
             rows={rows}
             loading={loading}
             label="Lịch sử ghi nhận từ thứ hai đến chủ nhật"
-            emptyMessage={emptyMessage}
+            today={today}
+            emptyMessage="Tuần này chưa có ca phân công theo bộ lọc."
             renderCard={(row) => {
+              const hasPunch = Boolean(row.checkIn || row.checkOut)
               const status = checkInAppearance(row)
+              const label = hasPunch ? status.label : row.workDate > today ? 'Sắp tới' : 'Chưa chấm công'
               return (
                 <div key={row.id} className={`attendance-history-card ${status.tone}`}>
                   <strong>{row.employeeCode} · {row.employeeName}</strong>
                   <span className="attendance-history-meta">{shiftTime(row)}</span>
                   <span className="attendance-history-meta">{row.locationName}</span>
-                  <span className="attendance-history-meta">Vào {punchLabel(row.checkIn)}</span>
-                  <span className="attendance-history-meta">Ra {punchLabel(row.checkOut)}</span>
-                  <span className="attendance-history-badge">{status.label}</span>
+                  {hasPunch && <>
+                    <span className="attendance-history-meta">Vào {punchLabel(row.checkIn)}</span>
+                    <span className="attendance-history-meta">Ra {punchLabel(row.checkOut)}</span>
+                  </>}
+                  <span className="attendance-history-badge">{label}</span>
                 </div>
               )
             }}

@@ -8,6 +8,8 @@ export type HistoryFilters = {
   checkInStatus?: CheckInStatus
 }
 
+export type AttendanceHistoryQuery = DateRange & HistoryFilters & { includeScheduled: boolean }
+
 type AttendancePunch = {
   checkTime: string
   status: CheckInStatus | 'EarlyLeave'
@@ -27,9 +29,10 @@ export type AttendanceShift = {
   checkOut: AttendancePunch | null
 }
 
-export async function listAttendanceHistory(token: string, query: DateRange & HistoryFilters, signal: AbortSignal):
+export async function listAttendanceHistory(token: string, query: AttendanceHistoryQuery, signal: AbortSignal):
 Promise<AttendanceShift[]> {
   const params = new URLSearchParams({ from: query.from, to: query.to })
+  if (query.includeScheduled) params.set('includeScheduled', 'true')
   if (query.keyword) params.set('keyword', query.keyword)
   if (query.checkInStatus) params.set('checkInStatus', query.checkInStatus)
   const response = await request(`attendance-history?${params}`, { headers: { Authorization: `Bearer ${token}` }, signal })

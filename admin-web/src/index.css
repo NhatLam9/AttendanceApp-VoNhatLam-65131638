@@ -262,6 +262,16 @@ body {
   overflow-wrap: anywhere;
 }
 
+.assignment-week-grid .assignment-week-future {
+  background: #f5f6f8;
+}
+
+.attendance-history-card.no-check-in {
+  color: #414b59;
+  background: #e9ecf0;
+  border-color: #d3d9e0;
+}
+
 .attendance-history-card.on-time {
   color: #1e4c37;
   background: #edf8f0;
