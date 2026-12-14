@@ -185,6 +185,7 @@ class AttendanceApi {
     String? access,
     Map<String, Object>? body,
     Map<String, String>? query,
+    String accept = 'application/json',
   }) async {
     final base = Uri.tryParse(_endpoint);
     if (base == null ||
@@ -196,7 +197,7 @@ class AttendanceApi {
     final request =
         http.Request(method, base.resolve(path).replace(queryParameters: query))
           ..followRedirects = false
-          ..headers['Accept'] = 'application/json';
+          ..headers['Accept'] = accept;
     if (access != null) request.headers['Authorization'] = 'Bearer $access';
     if (body != null) {
       request.headers['Content-Type'] = 'application/json; charset=utf-8';
@@ -229,7 +230,9 @@ class AttendanceApi {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return response;
     }
-    if ((path.startsWith('/api/me/attendance') || path == _leavePath) &&
+    if ((path.startsWith('/api/me/attendance') ||
+            path == _leavePath ||
+            path.startsWith('$_leavePath/')) &&
         const {400, 404, 409, 422}.contains(response.statusCode)) {
       String? detail;
       try {
@@ -381,6 +384,23 @@ class AttendanceApi {
     (json) => AttendancePunch.fromJson(json as Map<String, dynamic>),
   );
 
+  Future<Uint8List> downloadLeavePdf(String access, int requestId) async {
+    final response = await _request(
+      'GET',
+      '$_leavePath/$requestId/pdf',
+      access: access,
+      accept: 'application/pdf, application/problem+json',
+    );
+    final bytes = response.bodyBytes;
+    if (response.headers['content-type']?.split(';').first.trim() !=
+            'application/pdf' ||
+        bytes.length < 5 ||
+        ascii.decode(bytes.take(5).toList(), allowInvalid: true) != '%PDF-') {
+      throw const ApiFailure('Tệp PDF từ máy chủ không hợp lệ.');
+    }
+    return bytes;
+  }
+
   Future<List<LeaveRequest>> leaveRequests(String access) async => _decode(
     await _request('GET', _leavePath, access: access),
     (json) => (json as List<dynamic>)
@@ -491,6 +511,9 @@ class AttendanceSession {
       qrCode: qrCode,
     ),
   );
+
+  Future<Uint8List> downloadLeavePdf(int requestId) =>
+      _authorized((access) => api.downloadLeavePdf(access, requestId));
 
   Future<List<LeaveRequest>> leaveRequests() => _authorized(api.leaveRequests);
 

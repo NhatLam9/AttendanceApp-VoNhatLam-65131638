@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Text.Json.Serialization;
 using AttendanceApp.Data;
+using AttendanceApp.Reports;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
@@ -27,6 +28,32 @@ public sealed class LeaveRequestsController(AttendanceDbContext db) : Controller
             JOIN dbo.request_types AS t ON t.id = r.request_type_id
             WHERE r.employee_id = {employeeId} AND r.deleted = 0 AND t.type_code = N'LEAVE'
             """).OrderByDescending(row => row.Id).ToListAsync(ct);
+    }
+
+    [HttpGet("{id:long:min(1)}/pdf")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> DownloadPdf(long id, CancellationToken ct)
+    {
+        if (!long.TryParse(User.FindFirst("sub")?.Value, out var employeeId) || employeeId <= 0)
+            return Forbid();
+
+        var request = await db.Database.SqlQuery<LeaveRequestPdfData>($"""
+            SELECT r.request_code AS RequestCode, e.employee_code AS EmployeeCode, e.full_name AS EmployeeName,
+                   d.department_name AS DepartmentName,
+                   r.from_date AS FromDate, r.to_date AS ToDate, r.leave_days AS LeaveDays,
+                   r.reason AS Reason, r.status AS Status, r.reject_reason AS RejectReason,
+                   r.created_date AS CreatedUtc, r.approved_date AS ReviewedUtc, reviewer.full_name AS ReviewerName
+            FROM dbo.requests AS r
+            JOIN dbo.request_types AS t ON t.id = r.request_type_id
+            JOIN dbo.employees AS e ON e.id = r.employee_id
+            LEFT JOIN dbo.departments AS d ON d.id = e.department_id
+            LEFT JOIN dbo.employees AS reviewer ON reviewer.id = r.approver_employee_id
+            WHERE r.id = {id} AND r.employee_id = {employeeId} AND r.deleted = 0 AND t.type_code = N'LEAVE'
+            """).SingleOrDefaultAsync(ct);
+        if (request is null)
+            return Problem(statusCode: 404, detail: "Không tìm thấy đơn nghỉ phép.");
+
+        return File(LeaveRequestPdf.Render(request), "application/pdf", $"don-nghi-phep-{id}.pdf");
     }
 
     [HttpPost]

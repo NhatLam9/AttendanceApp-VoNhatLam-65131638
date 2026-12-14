@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
 
 import 'attendance_api.dart';
 
@@ -22,6 +23,9 @@ class _LeavePageState extends State<LeavePage> {
   List<LeaveRequest> _requests = [];
   bool _loading = false;
   bool _submitting = false;
+  int? _pdfRequestId;
+
+  bool get _busy => _loading || _submitting || _pdfRequestId != null;
   String? _listError;
   String? _submitError;
 
@@ -46,7 +50,7 @@ class _LeavePageState extends State<LeavePage> {
   }
 
   Future<void> _load() async {
-    if (_loading || _submitting) return;
+    if (_busy) return;
     setState(() {
       _loading = true;
       _listError = null;
@@ -92,7 +96,7 @@ class _LeavePageState extends State<LeavePage> {
   }
 
   Future<void> _submit() async {
-    if (_loading || _submitting || !_form.currentState!.validate()) return;
+    if (_busy || !_form.currentState!.validate()) return;
     final from = _from;
     final to = _to;
     if (from == null || to == null) {
@@ -130,10 +134,45 @@ class _LeavePageState extends State<LeavePage> {
     }
   }
 
+  Future<void> _downloadPdf(LeaveRequest leave, Rect? origin) async {
+    if (_busy) return;
+    setState(() => _pdfRequestId = leave.id);
+    try {
+      final bytes = await widget.session.downloadLeavePdf(leave.id);
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+
+      final filename = 'don-nghi-phep-${leave.id}.pdf';
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile.fromData(bytes, mimeType: 'application/pdf')],
+          fileNameOverrides: [filename],
+          subject: 'Đơn nghỉ phép ${leave.code}',
+          sharePositionOrigin: origin,
+        ),
+      );
+    } catch (error) {
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (error is ApiFailure && _sessionExpired(error)) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              error is ApiFailure
+                  ? error.message
+                  : 'Không thể mở tệp PDF trên thiết bị. Hãy thử lại.',
+            ),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _pdfRequestId = null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final busy = _loading || _submitting;
+    final busy = _busy;
 
     return Scaffold(
       appBar: AppBar(
@@ -219,7 +258,14 @@ class _LeavePageState extends State<LeavePage> {
                   padding: EdgeInsets.symmetric(vertical: 16),
                   child: Text('Bạn chưa có đơn nghỉ phép.'),
                 ),
-              for (final request in _requests) _LeaveCard(request: request),
+              for (final request in _requests)
+                _LeaveCard(
+                  request: request,
+                  downloading: _pdfRequestId == request.id,
+                  onDownload: busy
+                      ? null
+                      : (origin) => _downloadPdf(request, origin),
+                ),
             ],
           ),
         ),
@@ -229,9 +275,15 @@ class _LeavePageState extends State<LeavePage> {
 }
 
 class _LeaveCard extends StatelessWidget {
-  const _LeaveCard({required this.request});
+  const _LeaveCard({
+    required this.request,
+    required this.downloading,
+    this.onDownload,
+  });
 
   final LeaveRequest request;
+  final bool downloading;
+  final ValueChanged<Rect?>? onDownload;
 
   @override
   Widget build(BuildContext context) {
@@ -247,17 +299,46 @@ class _LeaveCard extends StatelessWidget {
         ? days.round().toString()
         : '$days';
     return Card(
-      child: ListTile(
-        title: Text(status),
-        subtitle: Text(
-          [
-            request.code,
-            '${_dateLabel(request.from)} – ${_dateLabel(request.to)} · $formattedDays ngày',
-            request.reason,
-            if (request.rejectReason case final String reason)
-              'Lý do từ chối: $reason',
-          ].join('\n'),
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          ListTile(
+            title: Text(status),
+            subtitle: Text(
+              [
+                request.code,
+                '${_dateLabel(request.from)} – ${_dateLabel(request.to)} · $formattedDays ngày',
+                request.reason,
+                if (request.rejectReason case final String reason)
+                  'Lý do từ chối: $reason',
+              ].join('\n'),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 8, bottom: 4),
+            child: Builder(
+              builder: (buttonContext) => TextButton.icon(
+                key: ValueKey('leave-pdf-${request.id}'),
+                onPressed: onDownload == null
+                    ? null
+                    : () {
+                        final render = buttonContext.findRenderObject();
+                        final origin = render is RenderBox && render.hasSize
+                            ? render.localToGlobal(Offset.zero) & render.size
+                            : null;
+                        onDownload!(origin);
+                      },
+                icon: downloading
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                label: Text(downloading ? 'Đang tải…' : 'Tải PDF'),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

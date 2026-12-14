@@ -16,6 +16,7 @@ void main() {
       Map<String, dynamic>? saved;
       var attempts = 0;
       var reads = 0;
+      var pdfReads = 0;
 
       http.Response response(Object data, [int status = 200]) => http.Response(
         jsonEncode(data),
@@ -59,6 +60,12 @@ void main() {
             };
             saved = {...result, 'reason': payload['reason']};
             return response(result, 201);
+          case '/api/requests/leave/17/pdf':
+            pdfReads++;
+            expect(request.method, 'GET');
+            expect(request.headers['Authorization'], 'Bearer access');
+            expect(request.headers['Accept'], contains('application/pdf'));
+            return response({'detail': 'Không tìm thấy đơn nghỉ phép.'}, 404);
           default:
             fail('Unexpected request: ${request.method} ${request.url.path}');
         }
@@ -93,8 +100,41 @@ void main() {
       await tester.tap(find.byTooltip('Tải lại đơn nghỉ phép'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Việc gia đình'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('leave-pdf-17')));
+      await tester.tap(find.byKey(const ValueKey('leave-pdf-17')));
+      await tester.pumpAndSettle();
+      expect(find.text('Không tìm thấy đơn nghỉ phép.'), findsOneWidget);
+      expect(find.textContaining('REQ-17'), findsOneWidget);
+      expect(pdfReads, 1);
       expect(reads, 2);
       expect(attempts, 2);
+    },
+  );
+  test(
+    'accepts PDF bytes and rejects an unexpected download response',
+    () async {
+      const content = '%PDF-1.7';
+      final client = MockClient((request) async {
+        final isPdf = request.url.path == '/api/requests/leave/5/pdf';
+        return http.Response(
+          isPdf ? content : '{}',
+          200,
+          headers: {
+            'content-type': isPdf ? 'application/pdf' : 'application/json',
+          },
+        );
+      });
+      addTearDown(client.close);
+      final api = AttendanceApi(
+        client: client,
+        endpoint: 'https://attendance.test',
+      );
+
+      expect(ascii.decode(await api.downloadLeavePdf('access', 5)), content);
+      await expectLater(
+        api.downloadLeavePdf('access', 6),
+        throwsA(isA<ApiFailure>()),
+      );
     },
   );
 }
