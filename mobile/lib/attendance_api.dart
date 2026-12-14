@@ -459,29 +459,23 @@ class AttendanceSession {
     final tokens = await api.login(username, password);
     try {
       final profile = await api.employeeProfile(tokens.access);
+      final previous = await storage.read(key: api.storageKey);
       await _store(tokens);
+      if (previous != null && previous != tokens.refresh) {
+        unawaited(_revokeBestEffort(previous));
+      }
       return profile;
     } catch (_) {
-      try {
-        await api.logout(tokens.refresh);
-      } on ApiFailure {
-        // The original failure determines the message shown on the sign-in page.
-      }
+      await _revokeBestEffort(tokens.refresh);
       rethrow;
     }
   }
 
-  Future<EmployeeProfile?> restore() async {
-    final saved = await storage.read(key: api.storageKey);
-    if (saved == null) return null;
+  Future<void> _revokeBestEffort(String refresh) async {
     try {
-      final tokens = await api.refresh(saved);
-      await _store(tokens);
-      return await api.employeeProfile(tokens.access);
-    } on ApiFailure catch (error) {
-      if (error.status != 401 && error.status != 403) rethrow;
-      await signOut();
-      return null;
+      await api.logout(refresh);
+    } on ApiFailure {
+      // A failed revocation does not change the result of the new login.
     }
   }
 

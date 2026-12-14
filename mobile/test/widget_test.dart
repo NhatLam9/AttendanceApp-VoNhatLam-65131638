@@ -346,38 +346,68 @@ void main() {
     expect(await session.storage.read(key: api.storageKey), isNull);
   });
 
-  testWidgets('restores a session directly to the employee home', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(360, 760));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final paths = <String>[];
-    final api = AttendanceApi(
-      endpoint: 'https://attendance.test',
-      client: MockClient((request) async {
+  testWidgets(
+    'opens on login even with a refresh token from a previous launch',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 760));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final paths = <String>[];
+      final client = MockClient((request) async {
         paths.add(request.url.path);
-        final body = switch (request.url.path) {
-          '/api/auth/refresh' => {
-            'accessToken': 'restored-access',
-            'refreshToken': 'next-refresh',
-          },
-          '/api/auth/me' => {'username': 'nv01', 'role': 'EMPLOYEE'},
-          _ => throw StateError('Unexpected route ${request.url.path}'),
-        };
-        return http.Response(jsonEncode(body), 200);
-      }),
-    );
-    FlutterSecureStorage.setMockInitialValues({
-      api.storageKey: 'stored-refresh',
-    });
-    await tester.pumpWidget(AttendanceApp(session: AttendanceSession(api)));
-    await tester.pumpAndSettle();
+        switch (request.url.path) {
+          case '/api/auth/login':
+            expect(jsonDecode(request.body), {
+              'username': 'nv01',
+              'password': 'demo-password',
+            });
+            return http.Response(
+              jsonEncode({
+                'accessToken': 'new-access',
+                'refreshToken': 'new-refresh',
+              }),
+              200,
+            );
+          case '/api/auth/me':
+            expect(request.headers['Authorization'], 'Bearer new-access');
+            return http.Response(
+              jsonEncode({'username': 'nv01', 'role': 'EMPLOYEE'}),
+              200,
+            );
+          case '/api/auth/logout':
+            expect(jsonDecode(request.body), {'refreshToken': 'old-refresh'});
+            return http.Response('', 204);
+          default:
+            throw StateError('Unexpected route ${request.url.path}');
+        }
+      });
+      addTearDown(client.close);
+      final api = AttendanceApi(
+        endpoint: 'https://attendance.test',
+        client: client,
+      );
+      FlutterSecureStorage.setMockInitialValues({
+        api.storageKey: 'old-refresh',
+      });
+      final session = AttendanceSession(api);
+      await tester.pumpWidget(AttendanceApp(session: session));
+      await tester.pumpAndSettle();
 
-    expect(paths, ['/api/auth/refresh', '/api/auth/me']);
-    expect(find.byKey(const ValueKey('home-clock')), findsOneWidget);
-    expect(find.text('nv01'), findsOneWidget);
-    expect(find.text('Đăng nhập nhân viên'), findsNothing);
-  });
+      expect(paths, isEmpty);
+      expect(find.text('Đăng nhập nhân viên'), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-clock')), findsNothing);
+
+      await tester.enterText(find.byType(TextFormField).at(0), 'nv01');
+      await tester.enterText(find.byType(TextFormField).at(1), 'demo-password');
+      await tester.ensureVisible(find.text('Đăng nhập'));
+      await tester.tap(find.text('Đăng nhập'));
+      await tester.pumpAndSettle();
+
+      expect(paths, ['/api/auth/login', '/api/auth/me', '/api/auth/logout']);
+      expect(await session.storage.read(key: api.storageKey), 'new-refresh');
+      expect(find.byKey(const ValueKey('home-clock')), findsOneWidget);
+      expect(find.text('Đăng nhập nhân viên'), findsNothing);
+    },
+  );
 
   test(
     'punch sends GPS and assignment only, and exposes geofence errors',

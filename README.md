@@ -49,7 +49,7 @@ flutter pub get
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2:5175
 ```
 
-Lệnh trên dùng cho máy ảo Android với backend đang chạy trên cùng máy tính. Sau khi đăng nhập hoặc khi mở lại app còn phiên, app hiển thị **Trang chủ**. Chọn **Chấm công**, **Lịch sử**, **Lịch làm việc**, **Đơn nghỉ phép** hoặc **Hồ sơ nhân viên** từ đây. Tài khoản cần có ca hôm nay và đứng trong bán kính của điểm chấm công được phân. Ca dùng ngày, giờ Việt Nam. Nhân viên có thể chấm công vào trước khi ca kết thúc và chấm công ra sau lượt vào trong cùng ngày.
+Lệnh trên dùng cho máy ảo Android với backend đang chạy trên cùng máy tính. Mỗi lần mở app từ đầu, app hiển thị **Đăng nhập nhân viên**. Sau khi đăng nhập thành công, app chuyển sang **Trang chủ**. Chọn **Chấm công**, **Lịch sử**, **Lịch làm việc**, **Đơn nghỉ phép** hoặc **Hồ sơ nhân viên** từ đây. Tài khoản cần có ca hôm nay và đứng trong bán kính của điểm chấm công được phân. Ca dùng ngày, giờ Việt Nam. Nhân viên có thể chấm công vào trước khi ca kết thúc và chấm công ra sau lượt vào trong cùng ngày.
 
 Chọn **Lấy vị trí** để xem vị trí vừa đo, khoảng cách đến điểm được phân và bán kính cho phép. Bản đồ nền OpenStreetMap cần kết nối mạng. Khi nhấn **Chấm công vào** hoặc **Chấm công ra**, ứng dụng lấy vị trí mới và backend kiểm tra vùng trước khi lưu.
 
