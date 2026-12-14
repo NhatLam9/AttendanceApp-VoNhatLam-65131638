@@ -10,13 +10,14 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   testWidgets(
-    'keeps the form on conflict and displays the saved pending leave',
+    'keeps the form on conflict and confirms cancellation of a saved leave',
     (tester) async {
       FlutterSecureStorage.setMockInitialValues({});
       Map<String, dynamic>? saved;
       var attempts = 0;
       var reads = 0;
       var pdfReads = 0;
+      var cancellations = 0;
 
       http.Response response(Object data, [int status = 200]) => http.Response(
         jsonEncode(data),
@@ -66,6 +67,13 @@ void main() {
             expect(request.headers['Authorization'], 'Bearer access');
             expect(request.headers['Accept'], contains('application/pdf'));
             return response({'detail': 'Không tìm thấy đơn nghỉ phép.'}, 404);
+          case '/api/requests/leave/17/cancel':
+            expect(request.method, 'POST');
+            expect(request.headers['Authorization'], 'Bearer access');
+            expect(request.body, isEmpty);
+            cancellations++;
+            saved = {...saved!, 'status': 'Cancelled'};
+            return response(saved!);
           default:
             fail('Unexpected request: ${request.method} ${request.url.path}');
         }
@@ -108,6 +116,26 @@ void main() {
       expect(pdfReads, 1);
       expect(reads, 2);
       expect(attempts, 2);
+
+      final cancel = find.byKey(const ValueKey('leave-cancel-17'));
+      await tester.ensureVisible(cancel);
+      await tester.tap(cancel);
+      await tester.pumpAndSettle();
+      expect(find.text('Hủy đơn nghỉ phép?'), findsOneWidget);
+      await tester.tap(find.text('Quay lại'));
+      await tester.pumpAndSettle();
+      expect(cancellations, 0);
+      expect(find.text('Chờ duyệt'), findsOneWidget);
+
+      await tester.ensureVisible(cancel);
+      await tester.tap(cancel);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Xác nhận hủy'));
+      await tester.pumpAndSettle();
+      expect(cancellations, 1);
+      expect(find.text('Đã hủy'), findsOneWidget);
+      expect(cancel, findsNothing);
+      expect(find.byKey(const ValueKey('leave-pdf-17')), findsOneWidget);
     },
   );
   test(

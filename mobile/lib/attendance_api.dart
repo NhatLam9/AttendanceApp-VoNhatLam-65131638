@@ -216,6 +216,13 @@ class AttendanceApi {
           'Chưa nhận được xác nhận chấm công. Hãy tải lại để kiểm tra kết quả trước khi thử lại.',
         );
       }
+      if (method == 'POST' &&
+          path.startsWith('$_leavePath/') &&
+          path.endsWith('/cancel')) {
+        throw const ApiFailure(
+          'Chưa nhận được xác nhận hủy đơn. Hãy tải lại danh sách để kiểm tra.',
+        );
+      }
       if (method == 'POST' && path == _leavePath) {
         throw const ApiFailure(
           'Chưa nhận được xác nhận gửi đơn. Hãy tải lại danh sách để kiểm tra.',
@@ -401,6 +408,12 @@ class AttendanceApi {
     return bytes;
   }
 
+  Future<LeaveRequest> cancelLeave(String access, int requestId) async =>
+      _decode(
+        await _request('POST', '$_leavePath/$requestId/cancel', access: access),
+        (json) => LeaveRequest.fromJson(json as Map<String, dynamic>),
+      );
+
   Future<List<LeaveRequest>> leaveRequests(String access) async => _decode(
     await _request('GET', _leavePath, access: access),
     (json) => (json as List<dynamic>)
@@ -508,6 +521,9 @@ class AttendanceSession {
 
   Future<Uint8List> downloadLeavePdf(int requestId) =>
       _authorized((access) => api.downloadLeavePdf(access, requestId));
+
+  Future<LeaveRequest> cancelLeave(int requestId) =>
+      _authorized((access) => api.cancelLeave(access, requestId));
 
   Future<List<LeaveRequest>> leaveRequests() => _authorized(api.leaveRequests);
 

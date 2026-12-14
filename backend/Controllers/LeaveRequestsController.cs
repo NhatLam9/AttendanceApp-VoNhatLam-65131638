@@ -21,13 +21,54 @@ public sealed class LeaveRequestsController(AttendanceDbContext db) : Controller
         if (!long.TryParse(User.FindFirst("sub")?.Value, out var employeeId) || employeeId <= 0)
             return Forbid();
 
-        return await db.Database.SqlQuery<EmployeeLeaveRequest>($"""
+        return await OwnRequests(employeeId).OrderByDescending(row => row.Id).ToListAsync(ct);
+    }
+
+    private IQueryable<EmployeeLeaveRequest> OwnRequests(long employeeId) =>
+        db.Database.SqlQuery<EmployeeLeaveRequest>($"""
             SELECT r.id AS Id, r.request_code AS RequestCode, r.from_date AS FromDate, r.to_date AS ToDate,
                    r.leave_days AS LeaveDays, r.reason AS Reason, r.status AS Status, r.reject_reason AS RejectReason
             FROM dbo.requests AS r
             JOIN dbo.request_types AS t ON t.id = r.request_type_id
             WHERE r.employee_id = {employeeId} AND r.deleted = 0 AND t.type_code = N'LEAVE'
-            """).OrderByDescending(row => row.Id).ToListAsync(ct);
+            """);
+
+    [HttpPost("{id:long:min(1)}/cancel")]
+    public async Task<ActionResult<EmployeeLeaveRequest>> Cancel(long id, CancellationToken ct)
+    {
+        if (!long.TryParse(User.FindFirst("sub")?.Value, out var employeeId) || employeeId <= 0)
+            return Forbid();
+
+        try
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            // Use the same employee-first lock order as submission and administrative review.
+            if (!await LockActiveEmployee(employeeId, ct)) return Forbid();
+
+            var request = await OwnRequests(employeeId).SingleOrDefaultAsync(row => row.Id == id, ct);
+            if (request is null) return LeaveNotFound();
+            if (request.Status != "Pending")
+                return ConflictDetail("Chỉ có thể hủy đơn nghỉ phép đang chờ duyệt.");
+
+            var before = await db.AuditSnapshotAsync(AuditedTable.Requests, id, ct);
+            var updated = await db.Database.ExecuteSqlAsync($"""
+                UPDATE dbo.requests
+                SET status = 'Cancelled', updated_user = {employeeId}, updated_date = SYSUTCDATETIME()
+                WHERE id = {id} AND employee_id = {employeeId} AND deleted = 0 AND status = 'Pending'
+                """, ct);
+            if (updated != 1)
+                return ConflictDetail("Trạng thái đơn vừa thay đổi. Vui lòng tải lại danh sách.");
+
+            var after = await db.AuditSnapshotAsync(AuditedTable.Requests, id, ct);
+            await db.WriteAuditAsync(HttpContext, employeeId, "CANCEL", AuditedTable.Requests, id, before, after, ct);
+            await transaction.CommitAsync(ct);
+
+            return request with { Status = "Cancelled" };
+        }
+        catch (SqlException error) when (error.Number is 1205 or 1222)
+        {
+            return ConflictDetail("Dữ liệu đơn vừa thay đổi. Vui lòng tải lại danh sách và thử lại.");
+        }
     }
 
     [HttpGet("{id:long:min(1)}/pdf")]
@@ -50,8 +91,7 @@ public sealed class LeaveRequestsController(AttendanceDbContext db) : Controller
             LEFT JOIN dbo.employees AS reviewer ON reviewer.id = r.approver_employee_id
             WHERE r.id = {id} AND r.employee_id = {employeeId} AND r.deleted = 0 AND t.type_code = N'LEAVE'
             """).SingleOrDefaultAsync(ct);
-        if (request is null)
-            return Problem(statusCode: 404, detail: "Không tìm thấy đơn nghỉ phép.");
+        if (request is null) return LeaveNotFound();
 
         return File(LeaveRequestPdf.Render(request), "application/pdf", $"don-nghi-phep-{id}.pdf");
     }
@@ -73,13 +113,7 @@ public sealed class LeaveRequestsController(AttendanceDbContext db) : Controller
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
 
             // Serialize overlapping submissions for an employee before checking dates and the leave balance.
-            var canSubmit = await db.Database.SqlQuery<long>($"""
-                SELECT e.id AS [Value]
-                FROM dbo.employees AS e WITH (UPDLOCK, HOLDLOCK)
-                JOIN dbo.roles AS r ON r.id = e.role_id AND r.deleted = 0
-                WHERE e.id = {employeeId} AND e.deleted = 0 AND e.is_locked = 0 AND r.role_code = N'EMPLOYEE'
-                """).AnyAsync(ct);
-            if (!canSubmit) return Forbid();
+            if (!await LockActiveEmployee(employeeId, ct)) return Forbid();
 
             var type = await db.Database.SqlQuery<LeaveType>($"""
                 SELECT id AS Id, deduct_leave AS DeductLeave
@@ -154,6 +188,17 @@ public sealed class LeaveRequestsController(AttendanceDbContext db) : Controller
             return ConflictDetail("Dữ liệu đơn nghỉ phép vừa thay đổi. Vui lòng kiểm tra lại và thử lại nếu cần.");
         }
     }
+
+    private Task<bool> LockActiveEmployee(long employeeId, CancellationToken ct) =>
+        db.Database.SqlQuery<long>($"""
+            SELECT e.id AS [Value]
+            FROM dbo.employees AS e WITH (UPDLOCK, HOLDLOCK)
+            JOIN dbo.roles AS r ON r.id = e.role_id AND r.deleted = 0
+            WHERE e.id = {employeeId} AND e.deleted = 0 AND e.is_locked = 0 AND r.role_code = N'EMPLOYEE'
+            """).AnyAsync(ct);
+
+    private ObjectResult LeaveNotFound() =>
+        Problem(statusCode: 404, detail: "Không tìm thấy đơn nghỉ phép.");
 
     private ObjectResult ConflictDetail(string detail) =>
         Problem(statusCode: StatusCodes.Status409Conflict, detail: detail);

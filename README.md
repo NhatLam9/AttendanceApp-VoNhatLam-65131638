@@ -55,6 +55,10 @@ Chọn **Lấy vị trí** để xem vị trí vừa đo, khoảng cách đến 
 
 Chấm công mặc định dùng GPS. Để phát QR theo UC17, đăng nhập Web Admin bằng tài khoản Admin, vào **Cấu hình → Điểm chấm công**, chọn một dòng rồi chọn **Thao tác → Phát QR chấm công**. Giữ cửa sổ QR mở tại điểm chấm công. Mã tự làm mới và Flutter kiểm tra GPS cùng mã đã quét. Khi các điểm đã có màn hình phát mã, đặt `Attendance__RequireQr=true` cho backend để yêu cầu QR ở mọi lượt chấm công. Mã có định dạng `v1.<locationId>.<issuedAtUnixMs>.<hmacHex>` và hết hạn sau 30 giây. Chữ ký HMAC-SHA256 dùng 32 byte giải mã từ `qr_secret` của điểm chấm công để ký ba trường đầu, gồm các dấu chấm, dưới dạng ASCII.
 
+## Hủy đơn nghỉ phép
+
+Trên Flutter, vào **Trang chủ → Đơn nghỉ phép → Đơn đã gửi**. Chọn **Hủy đơn** trên đơn đang chờ duyệt rồi xác nhận. Đơn chuyển sang **Đã hủy** và vẫn hiển thị trong lịch sử. Backend giữ nguyên số ngày phép đã dùng và giải phóng số ngày đang dự kiến cho đơn chờ duyệt.
+
 ## Xuất PDF đơn nghỉ phép
 
 Trên Flutter, vào **Trang chủ → Đơn nghỉ phép → Đơn đã gửi**, chọn **Tải PDF** ở đơn cần lưu. Hệ điều hành mở bảng chia sẻ để lưu tệp hoặc gửi đi. Tệp hiển thị trạng thái hiện tại, thời gian nghỉ, lý do và kết quả xử lý nếu đã có. QR trong PDF chứa mã đơn để tra cứu nội bộ.

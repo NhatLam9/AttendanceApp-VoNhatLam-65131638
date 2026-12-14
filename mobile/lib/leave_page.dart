@@ -24,8 +24,13 @@ class _LeavePageState extends State<LeavePage> {
   bool _loading = false;
   bool _submitting = false;
   int? _pdfRequestId;
+  int? _cancelRequestId;
 
-  bool get _busy => _loading || _submitting || _pdfRequestId != null;
+  bool get _busy =>
+      _loading ||
+      _submitting ||
+      _pdfRequestId != null ||
+      _cancelRequestId != null;
   String? _listError;
   String? _submitError;
 
@@ -153,20 +158,75 @@ class _LeavePageState extends State<LeavePage> {
     } catch (error) {
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       if (error is ApiFailure && _sessionExpired(error)) return;
-      ScaffoldMessenger.of(context)
-        ..clearSnackBars()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              error is ApiFailure
-                  ? error.message
-                  : 'Không thể mở tệp PDF trên thiết bị. Hãy thử lại.',
-            ),
-          ),
-        );
+      _showNotice(
+        error is ApiFailure
+            ? error.message
+            : 'Không thể mở tệp PDF trên thiết bị. Hãy thử lại.',
+      );
     } finally {
       if (mounted) setState(() => _pdfRequestId = null);
     }
+  }
+
+  Future<void> _cancelLeave(LeaveRequest leave) async {
+    if (_busy || leave.status != 'Pending') return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final colors = Theme.of(dialogContext).colorScheme;
+        return AlertDialog(
+          icon: Icon(Icons.warning_amber_rounded, color: colors.error),
+          title: const Text('Hủy đơn nghỉ phép?'),
+          content: Text(
+            'Đơn ${leave.code} sẽ chuyển sang Đã hủy và không thể duyệt. '
+            'Bạn có thể gửi đơn mới nếu vẫn cần nghỉ phép.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Quay lại'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: colors.error,
+                foregroundColor: colors.onError,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Xác nhận hủy'),
+            ),
+          ],
+        );
+      },
+    );
+    if (!mounted || confirmed != true || _busy) return;
+
+    setState(() => _cancelRequestId = leave.id);
+    var refresh = false;
+    try {
+      final cancelled = await widget.session.cancelLeave(leave.id);
+      if (!mounted) return;
+      setState(() {
+        _requests = [
+          for (final request in _requests)
+            request.id == cancelled.id ? cancelled : request,
+        ];
+      });
+      _showNotice('Đã hủy đơn ${cancelled.code}.');
+    } on ApiFailure catch (error) {
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (_sessionExpired(error)) return;
+      refresh = error.status == 409 || error.status == 404;
+      _showNotice(error.message);
+    } finally {
+      if (mounted) setState(() => _cancelRequestId = null);
+    }
+    if (mounted && refresh) await _load();
+  }
+
+  void _showNotice(String message) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -262,6 +322,8 @@ class _LeavePageState extends State<LeavePage> {
                 _LeaveCard(
                   request: request,
                   downloading: _pdfRequestId == request.id,
+                  cancelling: _cancelRequestId == request.id,
+                  onCancel: busy ? null : () => _cancelLeave(request),
                   onDownload: busy
                       ? null
                       : (origin) => _downloadPdf(request, origin),
@@ -278,12 +340,16 @@ class _LeaveCard extends StatelessWidget {
   const _LeaveCard({
     required this.request,
     required this.downloading,
+    required this.cancelling,
     this.onDownload,
+    this.onCancel,
   });
 
   final LeaveRequest request;
   final bool downloading;
+  final bool cancelling;
   final ValueChanged<Rect?>? onDownload;
+  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -316,26 +382,42 @@ class _LeaveCard extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.only(right: 8, bottom: 4),
-            child: Builder(
-              builder: (buttonContext) => TextButton.icon(
-                key: ValueKey('leave-pdf-${request.id}'),
-                onPressed: onDownload == null
-                    ? null
-                    : () {
-                        final render = buttonContext.findRenderObject();
-                        final origin = render is RenderBox && render.hasSize
-                            ? render.localToGlobal(Offset.zero) & render.size
-                            : null;
-                        onDownload!(origin);
-                      },
-                icon: downloading
-                    ? const SizedBox.square(
-                        dimension: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.picture_as_pdf_outlined, size: 18),
-                label: Text(downloading ? 'Đang tải…' : 'Tải PDF'),
-              ),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Builder(
+                  builder: (buttonContext) => TextButton.icon(
+                    key: ValueKey('leave-pdf-${request.id}'),
+                    onPressed: onDownload == null
+                        ? null
+                        : () {
+                            final render = buttonContext.findRenderObject();
+                            final origin = render is RenderBox && render.hasSize
+                                ? render.localToGlobal(Offset.zero) &
+                                      render.size
+                                : null;
+                            onDownload!(origin);
+                          },
+                    icon: downloading
+                        ? const SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                    label: Text(downloading ? 'Đang tải…' : 'Tải PDF'),
+                  ),
+                ),
+                if (request.status == 'Pending')
+                  TextButton(
+                    key: ValueKey('leave-cancel-${request.id}'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Theme.of(context).colorScheme.error,
+                    ),
+                    onPressed: onCancel,
+                    child: Text(cancelling ? 'Đang hủy…' : 'Hủy đơn'),
+                  ),
+              ],
             ),
           ),
         ],
