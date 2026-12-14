@@ -2,9 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'approved_leave_badge.dart';
 import 'attendance_api.dart';
-import 'attendance_history_page.dart';
-import 'clock_page.dart';
-import 'leave_page.dart';
 
 enum SchedulePeriod { week, month }
 
@@ -20,12 +17,10 @@ class SchedulePage extends StatefulWidget {
   const SchedulePage({
     super.key,
     required this.session,
-    required this.username,
-    required this.onSignedOut,
+    required this.onSessionExpired,
   });
   final AttendanceSession session;
-  final String username;
-  final ValueChanged<String?> onSignedOut;
+  final VoidCallback onSessionExpired;
 
   @override
   State<SchedulePage> createState() => _SchedulePageState();
@@ -36,7 +31,6 @@ class _SchedulePageState extends State<SchedulePage> {
   SchedulePeriod _period = SchedulePeriod.week;
   List<WorkShift> _shifts = [];
   bool _loading = false;
-  bool _signingOut = false;
   String? _error;
 
   ({DateTime from, DateTime to}) get _range {
@@ -59,7 +53,7 @@ class _SchedulePageState extends State<SchedulePage> {
   }
 
   Future<void> _load() async {
-    if (_loading || _signingOut) return;
+    if (_loading) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -75,9 +69,9 @@ class _SchedulePageState extends State<SchedulePage> {
     } catch (error) {
       if (!mounted) return;
       if (error is ApiFailure && error.status == 401) {
-        widget.onSignedOut(
-          'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
-        );
+        if (ModalRoute.of(context)?.isCurrent == true) {
+          widget.onSessionExpired();
+        }
       } else {
         setState(
           () => _error = error is ApiFailure
@@ -97,80 +91,9 @@ class _SchedulePageState extends State<SchedulePage> {
     _load();
   }
 
-  Future<void> _openEmployeePage(Widget page) async {
-    final expired = await Navigator.of(context)
-        .push<bool>(MaterialPageRoute(builder: (context) => page));
-    if (mounted && expired == true) {
-      widget.onSignedOut('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
-    }
-  }
-
-  Future<void> _logout() async {
-    setState(() => _signingOut = true);
-    try {
-      final revoked = await widget.session.signOut();
-      if (mounted) {
-        widget.onSignedOut(
-          revoked
-              ? null
-              : 'Đã đăng xuất trên thiết bị. Máy chủ chưa xác nhận đóng phiên.',
-        );
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () => _error =
-              'Không thể xóa phiên đăng nhập trên thiết bị. Hãy thử lại.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _signingOut = false);
-    }
-  }
-
-  Widget _buildPeriodTab({
-    required String label,
-    required bool selected,
-    required bool busy,
-    required VoidCallback onTap,
-  }) {
-    const primarySlate = Color(0xFF465B84);
-    const softIceTint = Color(0xFFEBF1F8);
-    const textMuted = Color(0xFF64748B);
-
-    return InkWell(
-      onTap: busy ? null : onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? softIceTint : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (selected) ...[
-              const Icon(Icons.check, size: 15, color: primarySlate),
-              const SizedBox(width: 4),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                color: selected ? primarySlate : textMuted,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final busy = _loading || _signingOut;
+    final busy = _loading;
     final range = _range;
     final theme = Theme.of(context);
 
@@ -191,13 +114,6 @@ class _SchedulePageState extends State<SchedulePage> {
           'Lịch làm việc',
           style: TextStyle(color: textDark, fontWeight: FontWeight.w700),
         ),
-        actions: [
-          IconButton(
-            onPressed: busy ? null : _logout,
-            tooltip: 'Đăng xuất',
-            icon: const Icon(Icons.logout, color: primarySlate),
-          ),
-        ],
       ),
       body: SafeArea(
         child: RefreshIndicator(
@@ -206,203 +122,107 @@ class _SchedulePageState extends State<SchedulePage> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
-              // Mã nhân viên và thao tác nhanh
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: subtleBg,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: borderColor),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+              Container(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 2),
+                decoration: BoxDecoration(
+                  color: subtleBg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: borderColor),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    OverflowBar(
+                      alignment: MainAxisAlignment.spaceBetween,
+                      spacing: 8,
+                      overflowSpacing: 4,
+                      overflowAlignment: OverflowBarAlignment.start,
                       children: [
-                        const Icon(
-                          Icons.person_outline,
-                          size: 16,
-                          color: textMuted,
+                        SegmentedButton<SchedulePeriod>(
+                          segments: const [
+                            ButtonSegment(
+                              value: SchedulePeriod.week,
+                              label: Text('Tuần'),
+                            ),
+                            ButtonSegment(
+                              value: SchedulePeriod.month,
+                              label: Text('Tháng'),
+                            ),
+                          ],
+                          selected: {_period},
+                          showSelectedIcon: false,
+                          style: ButtonStyle(
+                            foregroundColor: const WidgetStatePropertyAll(
+                              primarySlate,
+                            ),
+                            backgroundColor: WidgetStateProperty.resolveWith(
+                              (states) => states.contains(WidgetState.selected)
+                                  ? softIceTint
+                                  : Colors.white,
+                            ),
+                            side: const WidgetStatePropertyAll(
+                              BorderSide(color: borderColor),
+                            ),
+                            textStyle: const WidgetStatePropertyAll(
+                              TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onSelectionChanged: busy
+                              ? null
+                              : (selection) {
+                                  if (_period == selection.single) return;
+                                  _period = selection.single;
+                                  _load();
+                                },
                         ),
-                        const SizedBox(width: 6),
-                        Text(
-                          widget.username,
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () {
+                                  _anchor = _todayInVietnam();
+                                  _load();
+                                },
+                          style: TextButton.styleFrom(
+                            foregroundColor: primarySlate,
+                          ),
+                          child: const Text('Hôm nay'),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 5, color: borderColor),
+                    Row(
+                      children: [
+                        IconButton(
+                          onPressed: busy ? null : () => _navigate(-1),
+                          tooltip: 'Kỳ trước',
+                          icon: const Icon(Icons.chevron_left, color: textDark),
+                        ),
+                        Expanded(
+                          child: Text(
+                            '${_display(_iso(range.from))} – ${_display(_iso(range.to))}',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: textDark,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: busy ? null : () => _navigate(1),
+                          tooltip: 'Kỳ sau',
+                          icon: const Icon(
+                            Icons.chevron_right,
                             color: textDark,
                           ),
                         ),
                       ],
                     ),
-                  ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: busy
-                            ? null
-                            : () => _openEmployeePage(
-                                AttendanceHistoryPage(session: widget.session),
-                              ),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: textDark,
-                          side: const BorderSide(color: borderColor),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                        icon: const Icon(Icons.history, size: 16),
-                        label: const Text(
-                          'Lịch sử chấm công',
-                          style: TextStyle(fontSize: 13),
-                        ),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: busy
-                            ? null
-                            : () => _openEmployeePage(
-                                LeavePage(session: widget.session),
-                              ),
-                        icon: const Icon(Icons.event_busy_outlined, size: 16),
-                        label: const Text('Xin nghỉ phép'),
-                      ),
-                      FilledButton.icon(
-                        onPressed: busy
-                            ? null
-                            : () => _openEmployeePage(
-                                ClockPage(session: widget.session),
-                              ),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: primarySlate,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 8,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                        icon: const Icon(Icons.fingerprint, size: 16),
-                        label: const Text(
-                          'Chấm công',
-                          style: TextStyle(fontSize: 13),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              // Bộ lọc Tuần | Tháng và nút Hôm nay
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: subtleBg,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: borderColor),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _buildPeriodTab(
-                          label: 'Tuần',
-                          selected: _period == SchedulePeriod.week,
-                          busy: busy,
-                          onTap: () {
-                            if (_period != SchedulePeriod.week) {
-                              _period = SchedulePeriod.week;
-                              _load();
-                            }
-                          },
-                        ),
-                        _buildPeriodTab(
-                          label: 'Tháng',
-                          selected: _period == SchedulePeriod.month,
-                          busy: busy,
-                          onTap: () {
-                            if (_period != SchedulePeriod.month) {
-                              _period = SchedulePeriod.month;
-                              _load();
-                            }
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                  OutlinedButton(
-                    onPressed: busy
-                        ? null
-                        : () {
-                            _anchor = _todayInVietnam();
-                            _load();
-                          },
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: primarySlate,
-                      side: const BorderSide(color: borderColor),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    child: const Text(
-                      'Hôm nay',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               const SizedBox(height: 8),
-
-              // Điều hướng khoảng ngày
-              Row(
-                children: [
-                  IconButton(
-                    onPressed: busy ? null : () => _navigate(-1),
-                    tooltip: 'Kỳ trước',
-                    icon: const Icon(Icons.chevron_left, color: textDark),
-                  ),
-                  Expanded(
-                    child: Text(
-                      '${_display(_iso(range.from))} – ${_display(_iso(range.to))}',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: textDark,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: busy ? null : () => _navigate(1),
-                    tooltip: 'Kỳ sau',
-                    icon: const Icon(Icons.chevron_right, color: textDark),
-                  ),
-                ],
-              ),
 
               if (_loading) ...[
                 const SizedBox(height: 4),
@@ -411,8 +231,7 @@ class _SchedulePageState extends State<SchedulePage> {
                   backgroundColor: softIceTint,
                 ),
                 const SizedBox(height: 12),
-              ] else
-                const SizedBox(height: 8),
+              ],
 
               if (_error case final String message) ...[
                 Container(

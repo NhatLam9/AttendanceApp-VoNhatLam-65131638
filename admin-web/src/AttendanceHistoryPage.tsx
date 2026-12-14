@@ -3,8 +3,9 @@ import { Alert, Button, Card, Form, Input, Segmented, Select, Space, Table, Tag,
 import { CalendarOutlined, FilterOutlined, LeftOutlined, RightOutlined, SearchOutlined, UnorderedListOutlined } from '@ant-design/icons'
 import type { TableColumnsType } from 'antd'
 import WeekGrid from './WeekGrid'
+import AttendanceReportDialog from './AttendanceReportDialog'
 import { ApiError } from './api'
-import { listAttendanceHistory } from './attendanceHistory'
+import { downloadAttendanceReport, listAttendanceHistory } from './attendanceHistory'
 import type { AttendanceShift, HistoryFilters } from './attendanceHistory'
 import { addDays, currentDateRange, todayInVietnam, weekRange } from './shiftAssignments'
 import type { DateRange } from './shiftAssignments'
@@ -59,6 +60,9 @@ type Query = DateRange & HistoryFilters
 
 export default function AttendanceHistoryPage({ accessToken }: { accessToken: string }) {
   const [form] = Form.useForm<HistoryFilters>()
+  const [showReport, setShowReport] = useState(false)
+  const [exporting, setExporting] = useState<'pdf' | 'xlsx'>()
+  const [exportError, setExportError] = useState('')
   const [view, setView] = useState<'list' | 'week'>('week')
   const [query, setQuery] = useState<Query>(() => currentDateRange('week'))
   const [result, setResult] = useState<{ query: Query; token: string; view: typeof view; rows?: AttendanceShift[]; error?: string }>()
@@ -102,6 +106,18 @@ export default function AttendanceHistoryPage({ accessToken }: { accessToken: st
     }
   }, [accessToken, query, view])
 
+  async function exportReport(format: 'pdf' | 'xlsx') {
+    setExporting(format)
+    setExportError('')
+    try {
+      await downloadAttendanceReport(accessToken, { ...query, includeScheduled: view === 'week' }, format)
+    } catch {
+      setExportError('Không thể tải báo cáo chấm công. Hãy kiểm tra kết nối và phiên đăng nhập.')
+    } finally {
+      setExporting(undefined)
+    }
+  }
+
   function moveWeek(step: number) {
     setQuery((current) => ({ ...current, ...weekRange(addDays(current.from, step * 7)) }))
   }
@@ -113,15 +129,18 @@ export default function AttendanceHistoryPage({ accessToken }: { accessToken: st
           <Typography.Title id="screen-title" level={2}>Lịch sử ghi nhận</Typography.Title>
           <Typography.Text type="secondary">Theo dõi và quản lý lịch sử chấm công</Typography.Text>
         </div>
-        <Segmented<'list' | 'week'>
-          aria-label="Chế độ xem lịch sử"
-          value={view}
-          onChange={setView}
-          options={[
-            { value: 'list', label: 'Danh sách', icon: <UnorderedListOutlined /> },
-            { value: 'week', label: 'Lịch tuần', icon: <CalendarOutlined /> },
-          ]}
-        />
+        <Space wrap>
+          <Button type="primary" onClick={() => setShowReport(true)}>Báo cáo tuần/tháng</Button>
+          <Segmented<'list' | 'week'>
+            aria-label="Chế độ xem lịch sử"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'list', label: 'Danh sách', icon: <UnorderedListOutlined /> },
+              { value: 'week', label: 'Lịch tuần', icon: <CalendarOutlined /> },
+            ]}
+          />
+        </Space>
       </div>
 
       <Card className="attendance-filter-card">
@@ -146,6 +165,10 @@ export default function AttendanceHistoryPage({ accessToken }: { accessToken: st
               <Button icon={<CalendarOutlined />} onClick={() => setQuery((current) => ({ ...current, ...currentDateRange('week') }))}>
                 Tuần này
               </Button>
+              <Button disabled={loading || Boolean(exporting)} loading={exporting === 'pdf'}
+                onClick={() => { void exportReport('pdf') }}>Xuất PDF</Button>
+              <Button disabled={loading || Boolean(exporting)} loading={exporting === 'xlsx'}
+                onClick={() => { void exportReport('xlsx') }}>Xuất Excel</Button>
               <Button type="text" onClick={() => {
                 form.resetFields()
                 setQuery(({ from, to }) => ({ from, to }))
@@ -157,6 +180,9 @@ export default function AttendanceHistoryPage({ accessToken }: { accessToken: st
         </Form>
       </Card>
 
+      {showReport && <AttendanceReportDialog token={accessToken} selectedWeek={query.from}
+        initialKeyword={query.keyword ?? ''} onClose={() => setShowReport(false)} />}
+      {exportError && <Alert type="error" title={exportError} showIcon role="alert" />}
       <Card>
         <div className="attendance-week-bar">
           <Button icon={<LeftOutlined />} onClick={() => moveWeek(-1)}>Tuần trước</Button>

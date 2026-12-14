@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Security.Cryptography;
 using AttendanceApp.Data;
+using AttendanceApp.Rules;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +16,26 @@ public sealed class WorkLocationsController(AttendanceDbContext db)
     private protected override AuditedTable AuditTable => AuditedTable.WorkLocations;
     protected override string DuplicateMessage => "Tên điểm chấm công đã tồn tại.";
     protected override string InUseMessage => "Điểm chấm công đã được dùng để phân ca nên không thể xóa.";
+
+    [HttpGet("{id:long:min(1)}/qr")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> Qr(long id, CancellationToken ct)
+    {
+        var point = await Db.Database.SqlQuery<QrLocation>($"""
+            SELECT location_name AS Name, qr_secret AS Secret
+            FROM dbo.work_locations WHERE id = {id} AND deleted = 0
+            """).SingleOrDefaultAsync(ct);
+        if (point is null) return NotFound();
+
+        var now = DateTimeOffset.UtcNow;
+        var code = AttendanceRules.CreateQr(id, point.Secret, now.ToUnixTimeMilliseconds());
+        if (code is null)
+            return Problem(statusCode: 409, detail: "Điểm chấm công chưa có khóa phát QR hợp lệ.");
+
+        return Ok(new { point.Name, Code = code, ValidForSeconds = AttendanceRules.QrLifetimeSeconds });
+    }
+
+    private sealed record QrLocation(string Name, string? Secret);
 
     protected override IOrderedQueryable<WorkLocationItem> Search(string? keyword)
     {

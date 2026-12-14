@@ -4,6 +4,7 @@ import { Alert, Button, Card, Dropdown, Input, Space, Table, Tag, Typography } f
 import type { TableColumnsType, TableProps } from 'antd'
 import CatalogEntryDialog from './CatalogEntryDialog'
 import RequestTemplateDialog from './RequestTemplateDialog'
+import WorkLocationQrDialog from './WorkLocationQrDialog'
 import type { CatalogAction } from './CatalogEntryDialog'
 import { catalogEntryLabel, catalogError, employeeCatalogs, getCatalog } from './catalog'
 import type { CatalogDetailKind, CatalogEntry, CatalogKind, CatalogQuery, CatalogResult } from './catalog'
@@ -47,6 +48,7 @@ function CatalogTable({ kind, accessToken, onDetails }: {
 }) {
   const { label, noun } = employeeCatalogs[kind]
   const isLocation = kind === 'work-locations'
+  const [qrLocation, setQrLocation] = useState<CatalogEntry>()
   const [template, setTemplate] = useState<CatalogEntry>()
   function openDetails(row: CatalogEntry) {
     if (kind === 'request-types') setTemplate(row)
@@ -164,6 +166,7 @@ function CatalogTable({ kind, accessToken, onDetails }: {
           <Dropdown trigger={['click']} disabled={!entry || loading} menu={{
             items: [
               { key: 'details', label: kind === 'request-types' ? 'Xem mẫu đơn' : 'Xem chi tiết' },
+              ...(isLocation ? [{ key: 'qr', label: 'Phát QR chấm công' }] : []),
               { key: 'edit', label: `Sửa ${noun}` },
               { key: 'remove', label: `Xóa ${noun}`, danger: true },
             ],
@@ -171,6 +174,8 @@ function CatalogTable({ kind, accessToken, onDetails }: {
               if (!entry || loading) return
               if (key === 'details') {
                 openDetails(entry)
+              } else if (key === 'qr') {
+                setQrLocation(entry)
               } else if (key === 'edit' || key === 'remove') {
                 setNotice('')
                 setAction({ kind: key, entry })
@@ -206,6 +211,8 @@ function CatalogTable({ kind, accessToken, onDetails }: {
           showSizeChanger: true,
           showTotal: (total) => `${total} ${noun}`,
         }} />
+      {qrLocation && <WorkLocationQrDialog id={qrLocation.id} name={qrLocation.name} token={accessToken}
+        onClose={() => setQrLocation(undefined)} />}
       {template && <RequestTemplateDialog entry={template} onClose={() => setTemplate(undefined)} />}
       {action && <CatalogEntryDialog kind={kind} accessToken={accessToken} action={action}
         onCancel={() => setAction(undefined)} onSaved={saved} />}

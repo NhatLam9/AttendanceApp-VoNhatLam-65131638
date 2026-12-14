@@ -37,7 +37,14 @@ void main() {
               'refreshToken': 'refresh-1',
             });
           case '/api/auth/me':
-            return jsonResponse({'username': 'nv01', 'role': 'EMPLOYEE'});
+            return jsonResponse({
+              'username': 'nv01',
+              'role': 'EMPLOYEE',
+              'fullName': 'Lê Văn Một',
+              'employeeCode': 'NV001',
+              'positionName': 'Nhân viên kỹ thuật',
+              'departmentName': 'Phòng Công nghệ thông tin',
+            });
           case '/api/auth/refresh':
             expect(jsonDecode(request.body)['refreshToken'], 'refresh-1');
             return jsonResponse({
@@ -144,6 +151,9 @@ void main() {
                 'checkOut': null,
               },
             ]);
+          case '/api/requests/leave':
+            expect(request.headers['Authorization'], 'Bearer access-2');
+            return jsonResponse([]);
           case '/api/auth/logout':
             expect(jsonDecode(request.body)['refreshToken'], 'refresh-2');
             return http.Response('', 204);
@@ -160,7 +170,23 @@ void main() {
     await tester.enterText(find.byType(TextFormField).at(1), 'demo-password');
     await tester.tap(find.text('Đăng nhập'));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-clock')), findsOneWidget);
+    expect(find.text('Lê Văn Một'), findsOneWidget);
+    expect(find.text('Nhân viên kỹ thuật'), findsOneWidget);
+    expect(
+      requests.where((request) => request.url.path == '/api/me/schedule'),
+      isEmpty,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('home-schedule')));
+    await tester.pumpAndSettle();
     expect(find.text('Lịch làm việc'), findsOneWidget);
+    expect(find.byTooltip('Đăng xuất'), findsNothing);
+    expect(find.text('Xin nghỉ phép'), findsNothing);
+    expect(find.text('Lịch sử chấm công'), findsNothing);
+    expect(find.text('Chấm công'), findsNothing);
+    expect(find.text('nv01'), findsNothing);
+    expect(find.text('Hôm nay'), findsOneWidget);
     expect(find.text('Ca hành chính'), findsOneWidget);
     expect(find.text('08:00 – 17:00'), findsOneWidget);
     expect(find.text('Nghỉ phép'), findsOneWidget);
@@ -178,7 +204,20 @@ void main() {
     expect(monthFrom.day, 1);
     expect(monthTo, DateTime(monthFrom.year, monthFrom.month + 1, 0));
 
-    await tester.tap(find.text('Lịch sử chấm công'));
+    await tester.tap(find.byTooltip('Kỳ sau'));
+    await tester.pumpAndSettle();
+    final nextMonthFrom = DateTime(monthFrom.year, monthFrom.month + 1);
+    expect(
+      DateTime.parse(requests.last.url.queryParameters['from']!),
+      nextMonthFrom,
+    );
+    await tester.tap(find.text('Hôm nay'));
+    await tester.pumpAndSettle();
+    expect(requests.last.url.queryParameters, monthQuery);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('home-history')));
     await tester.pumpAndSettle();
     expect(find.text('Vào 08:15 · Đi muộn (15 phút)'), findsOneWidget);
     expect(find.text('Ra · Chưa ghi nhận'), findsOneWidget);
@@ -193,7 +232,7 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Chấm công'));
+    await tester.tap(find.byKey(const ValueKey('home-clock')));
     await tester.pumpAndSettle();
     expect(find.text('Vào 08:15 · Đi muộn (15 phút)'), findsOneWidget);
     expect(find.text('Chấm công vào'), findsNothing);
@@ -291,10 +330,53 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Đăng xuất'));
+    await tester.tap(find.byKey(const ValueKey('home-leave')));
+    await tester.pumpAndSettle();
+    expect(find.text('Xin nghỉ phép'), findsOneWidget);
+    expect(find.text('Bạn chưa có đơn nghỉ phép.'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('home-profile')));
+    await tester.pumpAndSettle();
+    expect(find.text('NV001'), findsOneWidget);
+    await tester.tap(find.text('Đăng xuất'));
     await tester.pumpAndSettle();
     expect(find.text('Đăng nhập nhân viên'), findsOneWidget);
     expect(await session.storage.read(key: api.storageKey), isNull);
+  });
+
+  testWidgets('restores a session directly to the employee home', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final paths = <String>[];
+    final api = AttendanceApi(
+      endpoint: 'https://attendance.test',
+      client: MockClient((request) async {
+        paths.add(request.url.path);
+        final body = switch (request.url.path) {
+          '/api/auth/refresh' => {
+            'accessToken': 'restored-access',
+            'refreshToken': 'next-refresh',
+          },
+          '/api/auth/me' => {'username': 'nv01', 'role': 'EMPLOYEE'},
+          _ => throw StateError('Unexpected route ${request.url.path}'),
+        };
+        return http.Response(jsonEncode(body), 200);
+      }),
+    );
+    FlutterSecureStorage.setMockInitialValues({
+      api.storageKey: 'stored-refresh',
+    });
+    await tester.pumpWidget(AttendanceApp(session: AttendanceSession(api)));
+    await tester.pumpAndSettle();
+
+    expect(paths, ['/api/auth/refresh', '/api/auth/me']);
+    expect(find.byKey(const ValueKey('home-clock')), findsOneWidget);
+    expect(find.text('nv01'), findsOneWidget);
+    expect(find.text('Đăng nhập nhân viên'), findsNothing);
   });
 
   test(

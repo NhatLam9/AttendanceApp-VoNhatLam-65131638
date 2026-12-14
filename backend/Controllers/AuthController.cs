@@ -116,12 +116,35 @@ public sealed class AuthController(
 
     [HttpGet("me")]
     [Authorize]
-    public IActionResult Me() => Ok(new
+    public async Task<IActionResult> Me(CancellationToken ct)
     {
-        employeeId = User.FindFirst("sub")?.Value,
-        username = User.Identity?.Name,
-        role = User.FindFirst("role")?.Value
-    });
+        var employeeId = User.FindFirst("sub")?.Value;
+        if (!long.TryParse(employeeId, out var id) || id <= 0) return Forbid();
+
+        var profile = await db.Database.SqlQuery<EmployeeProfileDetails>($"""
+            SELECT e.full_name AS FullName, e.employee_code AS EmployeeCode,
+                   d.department_name AS DepartmentName, p.position_name AS PositionName
+            FROM dbo.employees AS e
+            LEFT JOIN dbo.departments AS d ON d.id = e.department_id AND d.deleted = 0
+            LEFT JOIN dbo.positions AS p ON p.id = e.position_id AND p.deleted = 0
+            WHERE e.id = {id} AND e.deleted = 0 AND e.is_locked = 0
+            """).SingleOrDefaultAsync(ct);
+        if (profile is null) return Unauthorized();
+
+        return Ok(new
+        {
+            employeeId,
+            username = User.Identity?.Name,
+            role = User.FindFirst("role")?.Value,
+            profile.FullName,
+            profile.EmployeeCode,
+            profile.DepartmentName,
+            profile.PositionName
+        });
+    }
+
+    private sealed record EmployeeProfileDetails(
+        string FullName, string EmployeeCode, string? DepartmentName, string? PositionName);
 
     [HttpPost("refresh")]
 [AllowAnonymous]

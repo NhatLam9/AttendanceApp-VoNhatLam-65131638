@@ -14,6 +14,26 @@ class ApiFailure implements Exception {
 
 typedef Tokens = ({String access, String refresh});
 
+class EmployeeProfile {
+  EmployeeProfile.fromJson(Map<String, dynamic> json)
+    : username = json['username'] as String,
+      fullName = json['fullName'] as String?,
+      employeeCode = json['employeeCode'] as String?,
+      positionName = json['positionName'] as String?,
+      departmentName = json['departmentName'] as String?;
+
+  final String username;
+  final String? fullName;
+  final String? employeeCode;
+  final String? positionName;
+  final String? departmentName;
+
+  String get displayName {
+    final name = fullName?.trim();
+    return name == null || name.isEmpty ? username : name;
+  }
+}
+
 class WorkShift {
   const WorkShift({
     required this.date,
@@ -286,7 +306,7 @@ class AttendanceApi {
     await _request('POST', '/api/auth/refresh', body: {'refreshToken': token}),
   );
 
-  Future<String> employeeName(String access) async =>
+  Future<EmployeeProfile> employeeProfile(String access) async =>
       _decode(await _request('GET', '/api/auth/me', access: access), (json) {
         final data = json as Map<String, dynamic>;
         if (data['role'] != 'EMPLOYEE') {
@@ -295,7 +315,7 @@ class AttendanceApi {
             status: 403,
           );
         }
-        return data['username'] as String;
+        return EmployeeProfile.fromJson(data);
       });
 
   Future<List<WorkShift>> schedule(
@@ -386,6 +406,19 @@ class AttendanceApi {
     ),
   );
 
+  Future<void> registerPushDevice(
+    String access,
+    String installationId,
+    String platform,
+  ) async {
+    await _request(
+      'PUT',
+      '/api/me/push-device',
+      access: access,
+      body: {'installationId': installationId, 'platform': platform},
+    );
+  }
+
   Future<void> logout(String token) async {
     await _request('POST', '/api/auth/logout', body: {'refreshToken': token});
   }
@@ -402,12 +435,12 @@ class AttendanceSession {
     _current = tokens;
   }
 
-  Future<String> signIn(String username, String password) async {
+  Future<EmployeeProfile> signIn(String username, String password) async {
     final tokens = await api.login(username, password);
     try {
-      final name = await api.employeeName(tokens.access);
+      final profile = await api.employeeProfile(tokens.access);
       await _store(tokens);
-      return name;
+      return profile;
     } catch (_) {
       try {
         await api.logout(tokens.refresh);
@@ -418,13 +451,13 @@ class AttendanceSession {
     }
   }
 
-  Future<String?> restore() async {
+  Future<EmployeeProfile?> restore() async {
     final saved = await storage.read(key: api.storageKey);
     if (saved == null) return null;
     try {
       final tokens = await api.refresh(saved);
       await _store(tokens);
-      return await api.employeeName(tokens.access);
+      return await api.employeeProfile(tokens.access);
     } on ApiFailure catch (error) {
       if (error.status != 401 && error.status != 403) rethrow;
       await signOut();
@@ -463,6 +496,11 @@ class AttendanceSession {
 
   Future<LeaveRequest> submitLeave(String from, String to, String reason) =>
       _authorized((access) => api.submitLeave(access, from, to, reason));
+
+  Future<void> registerPushDevice(String installationId, String platform) =>
+      _authorized(
+        (access) => api.registerPushDevice(access, installationId, platform),
+      );
 
   Future<T> _authorized<T>(Future<T> Function(String access) request) async {
     final tokens = _current;

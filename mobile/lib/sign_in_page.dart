@@ -12,7 +12,7 @@ class SignInPage extends StatefulWidget {
     this.notice,
   });
   final AttendanceSession session;
-  final ValueChanged<String> onSignedIn;
+  final ValueChanged<EmployeeProfile> onSignedIn;
   final String? notice;
 
   @override
@@ -69,11 +69,11 @@ class _SignInPageState extends State<SignInPage> {
       _error = null;
     });
     try {
-      final username = await widget.session.signIn(
+      final profile = await widget.session.signIn(
         _username.text.trim(),
         _password.text,
       );
-      if (mounted) widget.onSignedIn(username);
+      if (mounted) widget.onSignedIn(profile);
     } catch (error) {
       if (!mounted) return;
       if (error case ApiFailure(

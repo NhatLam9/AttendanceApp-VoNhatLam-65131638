@@ -3,6 +3,10 @@ using System.Threading.RateLimiting;
 using AttendanceApp.Auth;
 using AttendanceApp.Controllers;
 using AttendanceApp.Data;
+using AttendanceApp.Notifications;
+using FirebaseAdmin;
+using FirebaseAdmin.Messaging;
+using Google.Apis.Auth.OAuth2;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
@@ -112,6 +116,17 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 
 builder.Services.AddAuthorization();
+
+if (builder.Configuration["Firebase:ProjectId"]?.Trim() is { Length: > 0 } firebaseProject)
+{
+    builder.Services.AddSingleton(_ => FirebaseApp.Create(new AppOptions
+    {
+        ProjectId = firebaseProject,
+        Credential = GoogleCredential.GetApplicationDefault()
+    }));
+    builder.Services.AddSingleton(services => FirebaseMessaging.GetMessaging(services.GetRequiredService<FirebaseApp>()));
+    builder.Services.AddHostedService<LeavePushWorker>();
+}
 
 var app = builder.Build();
 

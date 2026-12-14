@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 
 import 'attendance_api.dart';
-import 'schedule_page.dart';
+import 'employee_home_page.dart';
+import 'leave_push.dart';
 import 'sign_in_page.dart';
 
 void main() {
@@ -18,9 +19,10 @@ class AttendanceApp extends StatefulWidget {
 }
 
 class _AttendanceAppState extends State<AttendanceApp> {
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
   http.Client? _client;
   late final AttendanceSession _session;
-  String? _username;
+  EmployeeProfile? _profile;
   String? _notice;
   String? _restoreError;
   bool _restoring = true;
@@ -47,8 +49,8 @@ class _AttendanceAppState extends State<AttendanceApp> {
 
   Future<void> _restore() async {
     try {
-      final username = await _session.restore();
-      if (mounted) setState(() => _username = username);
+      final profile = await _session.restore();
+      if (mounted) setState(() => _profile = profile);
     } catch (error) {
       if (mounted) {
         setState(
@@ -64,7 +66,7 @@ class _AttendanceAppState extends State<AttendanceApp> {
 
   void _signedOut(String? message) {
     setState(() {
-      _username = null;
+      _profile = null;
       _notice = message;
     });
   }
@@ -95,6 +97,7 @@ class _AttendanceAppState extends State<AttendanceApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Chấm công',
+      scaffoldMessengerKey: _messenger,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1677FF)),
       ),
@@ -136,18 +139,29 @@ class _AttendanceAppState extends State<AttendanceApp> {
         ),
       );
     }
-    if (_username case final String username) {
-      return SchedulePage(
+    if (_profile case final EmployeeProfile profile) {
+      return LeavePush(
+        key: ValueKey(profile.username),
         session: _session,
-        username: username,
-        onSignedOut: _signedOut,
+        onMessage: () => _messenger.currentState?.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Đơn nghỉ phép đã được xử lý. Xem trong mục Xin nghỉ phép.',
+            ),
+          ),
+        ),
+        child: EmployeeHomePage(
+          session: _session,
+          profile: profile,
+          onSignedOut: _signedOut,
+        ),
       );
     }
     return SignInPage(
       session: _session,
       notice: _notice,
-      onSignedIn: (username) => setState(() {
-        _username = username;
+      onSignedIn: (profile) => setState(() {
+        _profile = profile;
         _notice = null;
       }),
     );

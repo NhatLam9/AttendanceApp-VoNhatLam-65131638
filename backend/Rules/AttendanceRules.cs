@@ -32,18 +32,34 @@ public static class AttendanceRules
 
     // v1.<location ID>.<issued Unix milliseconds>.<lower or upper case hex HMAC-SHA256>.
     // The HMAC takes the first three fields, signed with the 32 bytes of the location's hex secret.
+    public const int QrLifetimeSeconds = 30;
+
+    public static string? CreateQr(long locationId, string? secret, long issuedMs)
+    {
+        Span<byte> key = stackalloc byte[32];
+        if (!TryReadQrKey(secret, key)) return null;
+
+        var payload = FormattableString.Invariant($"v1.{locationId}.{issuedMs}");
+        var signature = HMACSHA256.HashData(key, Encoding.ASCII.GetBytes(payload));
+        return $"{payload}.{Convert.ToHexString(signature)}";
+    }
+
+    private static bool TryReadQrKey(string? secret, Span<byte> key) =>
+        secret?.Length == 64 &&
+        Convert.FromHexString(secret, key, out _, out _) == OperationStatus.Done;
+
     public static bool IsValidQr(string? code, long locationId, string secret, long nowMs)
     {
         if (code?.Split('.') is not ["v1", var location, var issued, var signature] ||
             location != locationId.ToString(CultureInfo.InvariantCulture) ||
             !long.TryParse(issued, NumberStyles.None, CultureInfo.InvariantCulture, out var issuedMs) ||
-            issuedMs > nowMs || nowMs - issuedMs >= 30_000 ||
-            signature.Length != 64 || secret.Length != 64)
+            issuedMs > nowMs || nowMs - issuedMs >= QrLifetimeSeconds * 1_000L ||
+            signature.Length != 64)
             return false;
 
         Span<byte> key = stackalloc byte[32];
         Span<byte> actual = stackalloc byte[32];
-        if (Convert.FromHexString(secret, key, out _, out _) != OperationStatus.Done ||
+        if (!TryReadQrKey(secret, key) ||
             Convert.FromHexString(signature, actual, out _, out _) != OperationStatus.Done)
             return false;
 

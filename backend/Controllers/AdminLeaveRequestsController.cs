@@ -136,6 +136,12 @@ public sealed class AdminLeaveRequestsController(AttendanceDbContext db) : Contr
             await db.WriteAuditAsync(HttpContext, scope.Actor, approved ? "APPROVE" : "REJECT",
                 AuditedTable.Requests, id, before, after, ct);
 
+            var notificationBody = approved ? "Đơn nghỉ phép của bạn đã được duyệt." : "Đơn nghỉ phép của bạn đã bị từ chối.";
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO dbo.notifications (employee_id, title, content, ref_type, ref_id, created_user, updated_user)
+                VALUES ({employeeId}, N'Đơn nghỉ phép', {notificationBody}, 'leave-review', {id}, {scope.Actor}, {scope.Actor})
+                """, ct);
+
             await transaction.CommitAsync(ct);
             return NoContent();
         }

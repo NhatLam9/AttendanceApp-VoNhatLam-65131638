@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using AttendanceApp.Data;
+using AttendanceApp.Reports;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -18,8 +19,57 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
         var scope = await AssignmentScope.ResolveAsync(db, User, ct);
         if (scope is null) return Forbid();
 
+        return Ok(await Load(query, scope, ct));
+    }
+
+    [HttpGet("export/{format}")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> Export(string format, [FromQuery] AttendanceHistoryQuery query, CancellationToken ct)
+    {
+        if (format is not ("pdf" or "xlsx")) return NotFound();
+        var scope = await AssignmentScope.ResolveAsync(db, User, ct);
+        if (scope is null) return Forbid();
+
+        var rows = await Load(query, scope, ct);
+        var from = query.From.GetValueOrDefault();
+        var to = query.To.GetValueOrDefault();
+        var fileName = $"cham-cong-{from:yyyy-MM-dd}-{to:yyyy-MM-dd}.{format}";
+        return format == "pdf"
+            ? File(AttendanceReport.Pdf(rows, from, to), "application/pdf", fileName)
+            : File(AttendanceReport.Excel(rows, from, to),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+    }
+
+    [HttpGet("matrix/{format}")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> ExportMatrix(string format, [FromQuery] AttendanceMatrixQuery query, CancellationToken ct)
+    {
+        if (format is not ("pdf" or "xlsx")) return NotFound();
+        var scope = await AssignmentScope.ResolveAsync(db, User, ct);
+        if (scope is null) return Forbid();
+
+        var (from, to) = query.GetRange();
+        var rows = await Load(new AttendanceHistoryQuery
+        {
+            From = from,
+            To = to,
+            IncludeScheduled = true,
+            Keyword = query.Keyword
+        }, scope, ct);
+        var matrix = new AttendanceMatrixReport(rows, from, to, DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)));
+        var fileName = $"lich-su-in-out-{from:yyyy-MM-dd}-{to:yyyy-MM-dd}.{format}";
+        return format == "pdf"
+            ? File(matrix.Pdf(), "application/pdf", fileName)
+            : File(matrix.Excel(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+    }
+
+    private async Task<IReadOnlyList<AdminAttendanceShift>> Load(
+        AttendanceHistoryQuery query, AssignmentScope scope, CancellationToken ct)
+    {
         const string sql = $$"""
             SELECT a.id AS Id, a.work_date AS WorkDate, e.employee_code AS EmployeeCode, e.full_name AS EmployeeName,
+                   a.employee_id AS EmployeeId,
                    s.shift_name AS ShiftName, s.start_time AS StartTime, s.end_time AS EndTime,
                    l.location_name AS LocationName,
                    ci.check_time AS CheckInUtc, ci.status AS CheckInStatus, ci.late_minutes AS LateMinutes,
@@ -65,7 +115,7 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
             row.Id, row.WorkDate, row.EmployeeCode, row.EmployeeName, row.ShiftName,
             row.StartTime, row.EndTime, row.LocationName,
             ToPunch(row.CheckInUtc, row.CheckInStatus, row.LateMinutes.GetValueOrDefault()),
-            ToPunch(row.CheckOutUtc, row.CheckOutStatus, 0), row.IsOnLeave)).ToList();
+            ToPunch(row.CheckOutUtc, row.CheckOutStatus, 0), row.IsOnLeave, row.EmployeeId)).ToList();
     }
 
     private static AttendancePunch? ToPunch(DateTime? time, string? status, int lateMinutes) =>
@@ -75,7 +125,7 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
 
     private sealed record HistoryRow(long Id, DateOnly WorkDate, string EmployeeCode, string EmployeeName,
         string ShiftName, TimeOnly StartTime, TimeOnly EndTime, string LocationName, DateTime? CheckInUtc,
-        string? CheckInStatus, int? LateMinutes, DateTime? CheckOutUtc, string? CheckOutStatus, bool IsOnLeave);
+        string? CheckInStatus, int? LateMinutes, DateTime? CheckOutUtc, string? CheckOutStatus, bool IsOnLeave, long EmployeeId);
 }
 
 public sealed class AttendanceHistoryQuery : IValidatableObject
@@ -93,6 +143,30 @@ public sealed class AttendanceHistoryQuery : IValidatableObject
     }
 }
 
+public sealed class AttendanceMatrixQuery : IValidatableObject
+{
+    [Required] public DateOnly? Date { get; init; }
+    [AllowedValues("week", "month")] public string Period { get; init; } = "week";
+    [StringLength(150)] public string? Keyword { get; init; }
+
+    internal (DateOnly From, DateOnly To) GetRange()
+    {
+        var date = Date.GetValueOrDefault();
+        if (Period == "month")
+            return (new DateOnly(date.Year, date.Month, 1),
+                new DateOnly(date.Year, date.Month, DateTime.DaysInMonth(date.Year, date.Month)));
+
+        var monday = date.AddDays(-((int)date.DayOfWeek + 6) % 7);
+        return (monday, monday.AddDays(6));
+    }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (Period == "week" && Date is DateOnly date && date.DayNumber - ((int)date.DayOfWeek + 6) % 7 + 6 > DateOnly.MaxValue.DayNumber)
+            yield return new ValidationResult("Tuần báo cáo vượt quá phạm vi ngày hợp lệ.", [nameof(Date)]);
+    }
+}
+
 public sealed record AdminAttendanceShift(long Id, DateOnly WorkDate, string EmployeeCode, string EmployeeName,
     string ShiftName, TimeOnly StartTime, TimeOnly EndTime, string LocationName,
-    AttendancePunch? CheckIn, AttendancePunch? CheckOut, bool IsOnLeave);
+    AttendancePunch? CheckIn, AttendancePunch? CheckOut, bool IsOnLeave, long EmployeeId);

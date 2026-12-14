@@ -13,7 +13,7 @@ Hệ thống quản lý chấm công và đơn từ nhân sự đa nền tảng.
 
 Cài .NET 11 SDK. Trên Windows có thể dùng `winget install Microsoft.DotNet.SDK.11`. Lệnh `dotnet --version` ở thư mục gốc phải trả về SDK 11.0.x.
 
-Nếu đã có cơ sở dữ liệu phát triển, dùng lại cấu hình hiện có. Với cơ sở dữ liệu mới, tạo `AttendanceManagementDB_65131638` trên SQL Server Express rồi chạy `database/01_schema.sql`, `database/02_seed_dev.sql` và `database/03_test_constraints.sql` theo thứ tự. Script seed dùng giá trị giữ chỗ cho mật khẩu, nên tài khoản thử nghiệm cần được thiết lập mật khẩu theo cơ chế băm của backend.
+Nếu đã có cơ sở dữ liệu phát triển, dùng lại cấu hình hiện có. Với cơ sở dữ liệu mới, tạo `AttendanceManagementDB_65131638` trên SQL Server Express rồi chạy `database/01_schema.sql`, `database/02_seed_dev.sql` và `database/03_test_constraints.sql` theo thứ tự. Với cơ sở dữ liệu mới hoặc hiện có, chạy thêm `database/05_push_notifications.sql` để thêm dữ liệu đăng ký thiết bị và hàng đợi FCM. Script seed dùng giá trị giữ chỗ cho mật khẩu, nên tài khoản thử nghiệm cần được thiết lập mật khẩu theo cơ chế băm của backend.
 
 Đặt `ConnectionStrings:AttendanceDb` và `Jwt:SigningKey` trong .NET user-secrets hoặc biến môi trường. Khóa ký phải là chuỗi Base64 của ít nhất 32 byte ngẫu nhiên. Cấu hình Firebase Admin bằng thông tin xác thực của dự án phát triển khi triển khai gửi thông báo. Giữ khóa và chuỗi kết nối ngoài Git.
 
@@ -49,13 +49,30 @@ flutter pub get
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2:5175
 ```
 
-Lệnh trên dùng cho máy ảo Android với backend đang chạy trên cùng máy tính. Đăng nhập bằng tài khoản Nhân viên rồi chọn **Chấm công** trên màn hình **Lịch làm việc**. Tài khoản cần có ca hôm nay và đứng trong bán kính của điểm chấm công được phân. Ca dùng ngày, giờ Việt Nam. Nhân viên có thể chấm công vào trước khi ca kết thúc và chấm công ra sau lượt vào trong cùng ngày.
+Lệnh trên dùng cho máy ảo Android với backend đang chạy trên cùng máy tính. Sau khi đăng nhập hoặc khi mở lại app còn phiên, app hiển thị **Trang chủ**. Chọn **Chấm công**, **Lịch sử**, **Lịch làm việc**, **Đơn nghỉ phép** hoặc **Hồ sơ nhân viên** từ đây. Tài khoản cần có ca hôm nay và đứng trong bán kính của điểm chấm công được phân. Ca dùng ngày, giờ Việt Nam. Nhân viên có thể chấm công vào trước khi ca kết thúc và chấm công ra sau lượt vào trong cùng ngày.
 
 Chọn **Lấy vị trí** để xem vị trí vừa đo, khoảng cách đến điểm được phân và bán kính cho phép. Bản đồ nền OpenStreetMap cần kết nối mạng. Khi nhấn **Chấm công vào** hoặc **Chấm công ra**, ứng dụng lấy vị trí mới và backend kiểm tra vùng trước khi lưu.
 
-Chấm công mặc định dùng GPS. Khi có màn hình phát mã QR theo UC17, có thể đặt `Attendance__RequireQr=true` cho backend để yêu cầu thêm mã QR động. Mã có định dạng `v1.<locationId>.<issuedAtUnixMs>.<hmacHex>` và hết hạn sau 30 giây. Chữ ký HMAC-SHA256 dùng 32 byte giải mã từ `qr_secret` của điểm chấm công để ký ba trường đầu, gồm các dấu chấm, dưới dạng ASCII.
+Chấm công mặc định dùng GPS. Để phát QR theo UC17, đăng nhập Web Admin bằng tài khoản Admin, vào **Cấu hình → Điểm chấm công**, chọn một dòng rồi chọn **Thao tác → Phát QR chấm công**. Giữ cửa sổ QR mở tại điểm chấm công. Mã tự làm mới và Flutter kiểm tra GPS cùng mã đã quét. Khi các điểm đã có màn hình phát mã, đặt `Attendance__RequireQr=true` cho backend để yêu cầu QR ở mọi lượt chấm công. Mã có định dạng `v1.<locationId>.<issuedAtUnixMs>.<hmacHex>` và hết hạn sau 30 giây. Chữ ký HMAC-SHA256 dùng 32 byte giải mã từ `qr_secret` của điểm chấm công để ký ba trường đầu, gồm các dấu chấm, dưới dạng ASCII.
 
-Để bật FCM, liên kết ứng dụng với dự án Firebase của bạn bằng `flutterfire configure` và khởi tạo Firebase trong ứng dụng. Khi cấu hình iOS, bổ sung APNs trong Firebase và kiểm thử trên macOS. Chính sách CSDL giữ nguyên theo đề tài với xóa mềm, năm trường log và các tham chiếu logic giữa bảng.
+## Xuất báo cáo chấm công
+
+Trong **Web Admin → Lịch sử ghi nhận**, chọn tuần, chế độ hiển thị và áp dụng bộ lọc rồi chọn **Xuất PDF** hoặc **Xuất Excel**. Tệp dùng cùng bộ lọc và phạm vi phòng ban như bảng, có giờ vào, giờ ra theo giờ Việt Nam và trạng thái nghỉ phép. PDF được tạo bằng QuestPDF, tệp Excel bằng ClosedXML.
+
+Chọn **Báo cáo tuần/tháng** nếu cần ma trận IN/OUT theo nhân viên và ngày. Báo cáo gồm toàn bộ ca đã phân trong kỳ, có thể lọc theo mã hoặc họ tên. Vàng nhạt là nghỉ phép đã duyệt. Đỏ nhạt là ca đã kết thúc còn thiếu IN, OUT hoặc cả hai. Ô trống là ngày không có ca. Excel cố định cột thông tin nhân viên khi cuộn. PDF chia cột ngày thành từng nhóm tối đa bảy ngày để in vừa trang ngang.
+
+## Thông báo Firebase Cloud Messaging
+
+Khi đơn nghỉ phép được duyệt hoặc từ chối, backend lưu thông báo cùng giao dịch. Tiến trình gửi dùng Firebase Installation ID của thiết bị đã đăng ký trong phiên đăng nhập còn hiệu lực. Thông báo trên màn hình khóa hướng nhân viên vào ứng dụng để xem kết quả.
+
+1. Chạy `database/05_push_notifications.sql`. Tạo dự án Firebase và đăng ký app Android hoặc iOS với đúng application ID hoặc bundle ID.
+2. Cho backend dùng Application Default Credentials với quyền gửi FCM. Khi phát triển có thể đặt `GOOGLE_APPLICATION_CREDENTIALS` trỏ đến tệp service account nằm ngoài Git. Đặt `Firebase__ProjectId` bằng ID dự án để chạy tiến trình gửi.
+3. Với Android, đặt `google-services.json` vào `mobile/android/app`. Từ thư mục `mobile`, chạy `flutter run --dart-define=ENABLE_FCM=true --dart-define=API_BASE_URL=http://10.0.2.2:5175` trên máy ảo Android có Google Play Services. Đăng nhập bằng tài khoản nhân viên và cấp quyền thông báo.
+4. Với iOS, thêm `GoogleService-Info.plist` vào target Runner trong Xcode. Cấu hình khóa APNs trong Firebase, bật Push Notifications và Background Modes → Remote notifications trong Xcode. Chạy với `--dart-define=ENABLE_FCM=true` trên thiết bị iOS và dùng địa chỉ backend mà thiết bị truy cập được.
+
+Ứng dụng vẫn chạy được với cấu hình khởi động mặc định. Khi có Firebase, thông báo được kiểm tra bằng cách gửi đơn từ tài khoản nhân viên rồi duyệt hoặc từ chối trên Web Admin.
+
+Tài liệu [cấu hình Firebase cho Android](https://firebase.google.com/docs/android/setup), [đăng ký Firebase Cloud Messaging](https://firebase.google.com/docs/cloud-messaging/flutter/get-started) và [cấu hình Firebase Admin SDK](https://firebase.google.com/docs/admin/setup).
 
 ## Kiểm thử tự động
 
