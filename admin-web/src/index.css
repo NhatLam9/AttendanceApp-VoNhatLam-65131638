@@ -1,7 +1,7 @@
 body {
   margin: 0;
-  background: #edf4f0;
-  color: #173730;
+  background: #f8fafc;
+  color: #1f2d46;
   font-family: 'Segoe UI', system-ui, sans-serif;
 }
 
@@ -272,4 +272,183 @@ body {
   color: #654600;
   background: #fff6d8;
   border-color: #efd58b;
+}
+/* Sidebar & bố cục chung sau đăng nhập */
+.portal-shell--authed {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  min-height: 100vh;
+  background: #f8fafc;
+}
+
+.portal-shell--authed .portal-header {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+  padding: 20px 14px;
+  background: #ffffff;
+  border-right: 1px solid #e2e8f0;
+  border-bottom: none;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+}
+
+.portal-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #1f2d46;
+}
+
+.portal-shell--authed .portal-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+
+.portal-shell--authed .portal-nav-btn {
+  justify-content: flex-start;
+  height: 40px;
+  font-weight: 500;
+  border-radius: 10px;
+}
+
+.portal-shell--authed .portal-nav-btn--active.ant-btn-primary {
+  background: #ebf1f8;
+  color: #465b84;
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.portal-shell--authed .portal-sign-out {
+  margin-top: auto;
+  margin-left: 0;
+  justify-content: flex-start;
+  border-color: #e2e8f0;
+}
+
+.portal-shell--authed .employees-content {
+  width: 100%;
+  max-width: none;
+  padding: 24px 28px;
+}
+
+/* Trang Lịch sử ghi nhận */
+.attendance-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.attendance-page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.attendance-page-header h2.ant-typography {
+  margin: 0 0 2px;
+  color: #1f2d46;
+}
+
+.attendance-filter-card .ant-card-body {
+  padding: 16px 20px;
+}
+
+.attendance-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.attendance-filter-row .ant-form-item {
+  margin-bottom: 0;
+}
+
+.attendance-filter-keyword {
+  flex: 1 1 220px;
+  max-width: 280px;
+}
+
+.attendance-filter-status {
+  flex: 1 1 180px;
+  max-width: 220px;
+}
+
+.attendance-filter-actions {
+  margin-left: auto;
+}
+
+.attendance-week-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.attendance-week-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #1f2d46;
+  font-size: 15px;
+}
+
+.attendance-history-card {
+  gap: 4px;
+  padding: 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+
+.attendance-history-meta {
+  opacity: 0.85;
+  line-height: 1.35;
+}
+
+.attendance-history-badge {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+@media (max-width: 900px) {
+  .portal-shell--authed {
+    grid-template-columns: 1fr;
+  }
+
+  .portal-shell--authed .portal-header {
+    height: auto;
+    position: static;
+    border-right: none;
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  .portal-shell--authed .portal-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .portal-shell--authed .employees-content {
+    padding: 16px;
+  }
+
+  .attendance-filter-actions {
+    margin-left: 0;
+  }
 }

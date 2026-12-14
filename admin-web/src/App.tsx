@@ -1,5 +1,14 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { Alert, Button, Card, Descriptions, Form, Input, Tag, Typography } from 'antd'
+import { Alert, Button, Card, ConfigProvider, Descriptions, Form, Input, Tag, Typography } from 'antd'
+import {
+  CalendarOutlined,
+  FolderOutlined,
+  HistoryOutlined,
+  LogoutOutlined,
+  SettingOutlined,
+  TeamOutlined,
+  UserOutlined,
+} from '@ant-design/icons'
 import { accountRoute, adminRouteHash, readAdminRoute, routeForRole } from './adminRoute'
 import type { AdminRoute } from './adminRoute'
 import type { CatalogDetailKind } from './catalog'
@@ -212,84 +221,155 @@ export default function App() {
   const pageKey = adminRouteHash(current)
   const showAssignments = section === 'assignments'
 
+  const navBtn = (active: boolean) => ({
+    type: (active ? 'primary' : 'text') as 'primary' | 'text',
+    className: active ? 'portal-nav-btn portal-nav-btn--active' : 'portal-nav-btn',
+  })
+
   return (
-    <main className="portal-shell">
-      <header className="portal-header">
-        <span>Quản lý chấm công</span>
-        {session && (
-          <nav className="portal-nav" aria-label="Điều hướng quản trị">
-            <Button type={section === 'account' ? 'primary' : 'text'} aria-current={section === 'account' ? 'page' : undefined}
-              disabled={busy} onClick={() => navigate(accountRoute)}>Tài khoản</Button>
-            {canManage && <>
-              <Button type={section === 'employees' ? 'primary' : 'text'} aria-current={section === 'employees' ? 'page' : undefined}
-                disabled={busy} onClick={() => { if (section !== 'employees') navigate({ section: 'employees' }) }}>Nhân sự</Button>
-              <Button type={section === 'catalog' ? 'primary' : 'text'} aria-current={section === 'catalog' ? 'page' : undefined}
-                disabled={busy} onClick={() => { if (section !== 'catalog') navigate({ section: 'catalog', kind: 'departments' }) }}>Danh mục</Button>
-              <Button type={section === 'configuration' ? 'primary' : 'text'} aria-current={section === 'configuration' ? 'page' : undefined}
-                disabled={busy} onClick={() => { if (section !== 'configuration') navigate({ section: 'configuration', kind: 'shifts' }) }}>Cấu hình</Button>
-            </>}
-            <Button type={showAssignments ? 'primary' : 'text'} aria-current={showAssignments ? 'page' : undefined}
-              disabled={busy} onClick={() => { if (section !== 'assignments') navigate({ section: 'assignments' }) }}>Phân ca</Button>
-            <Button type={section === 'attendance-history' ? 'primary' : 'text'}
-              aria-current={section === 'attendance-history' ? 'page' : undefined}
-              disabled={busy} onClick={() => navigate({ section: 'attendance-history' })}>Lịch sử ghi nhận</Button>
-          </nav>
-        )}
-        {session && <Button className="portal-sign-out" loading={busy} onClick={handleLogout}>Đăng xuất</Button>}
-      </header>
-      {session && section !== 'account' ? (
-        <section className="employees-content" aria-labelledby="screen-title">
-          {error && <Alert className="portal-alert" type="error" title={error} showIcon role="alert" />}
-          <Suspense fallback={<p role="status">Đang tải trang…</p>}>
-            {section === 'assignments'
-              ? <ShiftAssignmentsPage key={pageKey} accessToken={session.tokens.accessToken} initialFilters={current.filters} />
-              : section === 'attendance-history'
-              ? <AttendanceHistoryPage accessToken={session.tokens.accessToken} />
-              : section === 'employees'
-              ? <EmployeesPage key={pageKey} accessToken={session.tokens.accessToken} currentEmployeeId={session.profile.employeeId}
-                  initialFilters={current.filters}
-                  onSessionRevoked={() => { setSession(null); navigate(accountRoute, true) }} />
-              : <CatalogPage accessToken={session.tokens.accessToken} route={current}
-                  onNavigate={navigate} onDetails={openCatalogDetails} />}
-          </Suspense>
-        </section>
-      ) : (
-        <section className="portal-content" aria-labelledby="screen-title">
-          <Card className="portal-card">
-            <Typography.Title id="screen-title" level={1}>
-              {session ? 'Thông tin tài khoản' : 'Đăng nhập Web Admin'}
-            </Typography.Title>
+    <ConfigProvider
+      theme={{
+        token: {
+          colorPrimary: '#465B84',
+          borderRadius: 10,
+          colorBgLayout: '#F8FAFC',
+          colorBorderSecondary: '#E2E8F0',
+          colorTextHeading: '#1F2D46',
+        },
+      }}
+    >
+      <main className={session ? 'portal-shell portal-shell--authed' : 'portal-shell'}>
+        <header className="portal-header">
+          <div className="portal-brand">
+            <CalendarOutlined />
+            <span>Quản lý chấm công</span>
+          </div>
+          {session && (
+            <nav className="portal-nav" aria-label="Điều hướng quản trị">
+              <Button
+                {...navBtn(section === 'account')}
+                icon={<UserOutlined />}
+                aria-current={section === 'account' ? 'page' : undefined}
+                disabled={busy}
+                onClick={() => navigate(accountRoute)}
+              >
+                Tài khoản
+              </Button>
+              {canManage && <>
+                <Button
+                  {...navBtn(section === 'employees')}
+                  icon={<TeamOutlined />}
+                  aria-current={section === 'employees' ? 'page' : undefined}
+                  disabled={busy}
+                  onClick={() => { if (section !== 'employees') navigate({ section: 'employees' }) }}
+                >
+                  Nhân sự
+                </Button>
+                <Button
+                  {...navBtn(section === 'catalog')}
+                  icon={<FolderOutlined />}
+                  aria-current={section === 'catalog' ? 'page' : undefined}
+                  disabled={busy}
+                  onClick={() => { if (section !== 'catalog') navigate({ section: 'catalog', kind: 'departments' }) }}
+                >
+                  Danh mục
+                </Button>
+                <Button
+                  {...navBtn(section === 'configuration')}
+                  icon={<SettingOutlined />}
+                  aria-current={section === 'configuration' ? 'page' : undefined}
+                  disabled={busy}
+                  onClick={() => { if (section !== 'configuration') navigate({ section: 'configuration', kind: 'shifts' }) }}
+                >
+                  Cấu hình
+                </Button>
+              </>}
+              <Button
+                {...navBtn(showAssignments)}
+                icon={<CalendarOutlined />}
+                aria-current={showAssignments ? 'page' : undefined}
+                disabled={busy}
+                onClick={() => { if (section !== 'assignments') navigate({ section: 'assignments' }) }}
+              >
+                Phân ca
+              </Button>
+              <Button
+                {...navBtn(section === 'attendance-history')}
+                icon={<HistoryOutlined />}
+                aria-current={section === 'attendance-history' ? 'page' : undefined}
+                disabled={busy}
+                onClick={() => navigate({ section: 'attendance-history' })}
+              >
+                Lịch sử ghi nhận
+              </Button>
+            </nav>
+          )}
+          {session && (
+            <Button
+              className="portal-sign-out"
+              icon={<LogoutOutlined />}
+              loading={busy}
+              onClick={handleLogout}
+            >
+              Đăng xuất
+            </Button>
+          )}
+        </header>
 
-            {loginMessage && <Alert className="portal-alert" type="error" title={loginMessage} showIcon
-              role={retrySeconds > 0 ? 'status' : 'alert'} />}
+        {session && section !== 'account' ? (
+          <section className="employees-content" aria-labelledby="screen-title">
+            {error && <Alert className="portal-alert" type="error" title={error} showIcon role="alert" />}
+            <Suspense fallback={<p role="status">Đang tải trang…</p>}>
+              {section === 'assignments'
+                ? <ShiftAssignmentsPage key={pageKey} accessToken={session.tokens.accessToken} initialFilters={current.filters} />
+                : section === 'attendance-history'
+                ? <AttendanceHistoryPage accessToken={session.tokens.accessToken} />
+                : section === 'employees'
+                ? <EmployeesPage key={pageKey} accessToken={session.tokens.accessToken} currentEmployeeId={session.profile.employeeId}
+                    initialFilters={current.filters}
+                    onSessionRevoked={() => { setSession(null); navigate(accountRoute, true) }} />
+                : <CatalogPage accessToken={session.tokens.accessToken} route={current}
+                    onNavigate={navigate} onDetails={openCatalogDetails} />}
+            </Suspense>
+          </section>
+        ) : (
+          <section className="portal-content" aria-labelledby="screen-title">
+            <Card className="portal-card">
+              <Typography.Title id="screen-title" level={1}>
+                {session ? 'Thông tin tài khoản' : 'Đăng nhập Web Admin'}
+              </Typography.Title>
 
-            {session ? (
+              {loginMessage && <Alert className="portal-alert" type="error" title={loginMessage} showIcon
+                role={retrySeconds > 0 ? 'status' : 'alert'} />}
+
+              {session ? (
                 <Descriptions column={1} bordered items={[
                   { key: 'user', label: 'Tên đăng nhập', children: session.profile.username },
                   { key: 'role', label: 'Vai trò', children: <Tag color="green">{roles.get(session.profile.role.toUpperCase())}</Tag> },
                 ]} />
-            ) : (
-              <Form<Credentials> layout="vertical" requiredMark={false} onFinish={handleLogin} disabled={busy}>
-                <Form.Item label="Tên đăng nhập" name="username" rules={[
-                  { required: true, whitespace: true, message: 'Nhập tên đăng nhập.' },
-                  { max: 50, message: 'Tên đăng nhập tối đa 50 ký tự.' },
-                ]}>
-                  <Input size="large" autoComplete="username" autoFocus />
-                </Form.Item>
-                <Form.Item label="Mật khẩu" name="password" rules={[
-                  { required: true, message: 'Nhập mật khẩu.' },
-                  { max: 128, message: 'Mật khẩu tối đa 128 ký tự.' },
-                ]}>
-                  <Input.Password size="large" autoComplete="current-password" />
-                </Form.Item>
-                <Button size="large" type="primary" htmlType="submit" loading={busy} disabled={retrySeconds > 0} block>
-                  Đăng nhập
-                </Button>
-              </Form>
-            )}
-          </Card>
-        </section>
-      )}
-    </main>
+              ) : (
+                <Form<Credentials> layout="vertical" requiredMark={false} onFinish={handleLogin} disabled={busy}>
+                  <Form.Item label="Tên đăng nhập" name="username" rules={[
+                    { required: true, whitespace: true, message: 'Nhập tên đăng nhập.' },
+                    { max: 50, message: 'Tên đăng nhập tối đa 50 ký tự.' },
+                  ]}>
+                    <Input size="large" autoComplete="username" autoFocus />
+                  </Form.Item>
+                  <Form.Item label="Mật khẩu" name="password" rules={[
+                    { required: true, message: 'Nhập mật khẩu.' },
+                    { max: 128, message: 'Mật khẩu tối đa 128 ký tự.' },
+                  ]}>
+                    <Input.Password size="large" autoComplete="current-password" />
+                  </Form.Item>
+                  <Button size="large" type="primary" htmlType="submit" loading={busy} disabled={retrySeconds > 0} block>
+                    Đăng nhập
+                  </Button>
+                </Form>
+              )}
+            </Card>
+          </section>
+        )}
+      </main>
+    </ConfigProvider>
   )
 }

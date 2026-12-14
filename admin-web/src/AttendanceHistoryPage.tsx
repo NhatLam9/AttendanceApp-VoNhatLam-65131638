@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Alert, Button, Card, Form, Input, Segmented, Select, Space, Table, Tag, Typography } from 'antd'
+import { CalendarOutlined, FilterOutlined, LeftOutlined, RightOutlined, SearchOutlined, UnorderedListOutlined } from '@ant-design/icons'
 import type { TableColumnsType } from 'antd'
 import WeekGrid from './WeekGrid'
 import { ApiError } from './api'
@@ -81,56 +82,94 @@ export default function AttendanceHistoryPage({ accessToken }: { accessToken: st
     setQuery((current) => ({ ...current, ...weekRange(addDays(current.from, step * 7)) }))
   }
 
-  return <Card>
-    <Typography.Title id="screen-title" level={2}>Lịch sử ghi nhận</Typography.Title>
-    <Form<HistoryFilters> form={form} layout="vertical"
-      onFinish={(values) => setQuery((current) => ({ ...current, ...values, keyword: values.keyword?.trim() }))}>
-      <div className="assignment-filters attendance-history-filters">
-        <Form.Item label="Nhân viên" name="keyword">
-          <Input placeholder="Mã hoặc họ tên" maxLength={150} allowClear />
-        </Form.Item>
-        <Form.Item label="Trạng thái vào" name="checkInStatus">
-          <Select allowClear placeholder="Tất cả" options={[
-            { value: 'OnTime', label: 'Đúng giờ' },
-            { value: 'Late', label: 'Đi trễ' },
-          ]} />
-        </Form.Item>
+  return (
+    <div className="attendance-page">
+      <div className="attendance-page-header">
+        <div>
+          <Typography.Title id="screen-title" level={2}>Lịch sử ghi nhận</Typography.Title>
+          <Typography.Text type="secondary">Theo dõi và quản lý lịch sử chấm công</Typography.Text>
+        </div>
+        <Segmented<'list' | 'week'>
+          aria-label="Chế độ xem lịch sử"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'list', label: 'Danh sách', icon: <UnorderedListOutlined /> },
+            { value: 'week', label: 'Lịch tuần', icon: <CalendarOutlined /> },
+          ]}
+        />
       </div>
-      <Space wrap>
-        <Button type="primary" htmlType="submit">Áp dụng bộ lọc</Button>
-        <Button onClick={() => setQuery((current) => ({ ...current, ...currentDateRange('week') }))}>Tuần này</Button>
-        <Button onClick={() => {
-          form.resetFields()
-          setQuery(({ from, to }) => ({ from, to }))
-        }}>Xóa bộ lọc</Button>
-      </Space>
-    </Form>
-    <div className="assignment-view-bar">
-      <Segmented<'list' | 'week'> aria-label="Chế độ xem lịch sử" value={view} onChange={setView}
-        options={[{ value: 'list', label: 'Danh sách' }, { value: 'week', label: 'Lịch tuần' }]} />
-      <Space wrap>
-        <Button onClick={() => moveWeek(-1)}>Tuần trước</Button>
-        <strong aria-live="polite">{displayDate(query.from)} – {displayDate(query.to)}</strong>
-        <Button onClick={() => moveWeek(1)}>Tuần sau</Button>
-      </Space>
+
+      <Card className="attendance-filter-card">
+        <Form<HistoryFilters>
+          form={form}
+          layout="vertical"
+          onFinish={(values) => setQuery((current) => ({ ...current, ...values, keyword: values.keyword?.trim() }))}
+        >
+          <div className="attendance-filter-row">
+            <Form.Item className="attendance-filter-keyword" label="Nhân viên" name="keyword">
+              <Input prefix={<SearchOutlined />} placeholder="Mã hoặc họ tên" maxLength={150} allowClear />
+            </Form.Item>
+            <Form.Item className="attendance-filter-status" label="Trạng thái vào" name="checkInStatus">
+              <Select allowClear placeholder="Tất cả" options={[
+                { value: 'OnTime', label: 'Đúng giờ' },
+                { value: 'Late', label: 'Đi trễ' },
+              ]} />
+            </Form.Item>
+            <Space className="attendance-filter-actions" wrap>
+              <Button type="primary" htmlType="submit" icon={<FilterOutlined />}>Áp dụng bộ lọc</Button>
+              <Button icon={<CalendarOutlined />} onClick={() => setQuery((current) => ({ ...current, ...currentDateRange('week') }))}>
+                Tuần này
+              </Button>
+              <Button type="text" onClick={() => {
+                form.resetFields()
+                setQuery(({ from, to }) => ({ from, to }))
+              }}>
+                Xóa bộ lọc
+              </Button>
+            </Space>
+          </div>
+        </Form>
+      </Card>
+
+      <Card>
+        <div className="attendance-week-bar">
+          <Button icon={<LeftOutlined />} onClick={() => moveWeek(-1)}>Tuần trước</Button>
+          <strong className="attendance-week-label" aria-live="polite">
+            <CalendarOutlined /> {displayDate(query.from)} – {displayDate(query.to)}
+          </strong>
+          <Button icon={<RightOutlined />} iconPosition="end" onClick={() => moveWeek(1)}>Tuần sau</Button>
+        </div>
+
+        {error ? (
+          <Alert role="alert" type="error" showIcon title={error}
+            action={<Button onClick={() => setQuery((current) => ({ ...current }))}>Thử lại</Button>} />
+        ) : view === 'list' ? (
+          <Table rowKey="id" columns={columns} dataSource={rows} loading={loading} scroll={{ x: 960 }}
+            locale={{ emptyText: loading ? 'Đang tải…' : emptyMessage }} />
+        ) : (
+          <WeekGrid
+            from={query.from}
+            rows={rows}
+            loading={loading}
+            label="Lịch sử ghi nhận từ thứ hai đến chủ nhật"
+            emptyMessage={emptyMessage}
+            renderCard={(row) => {
+              const status = checkInAppearance(row)
+              return (
+                <div key={row.id} className={`attendance-history-card ${status.tone}`}>
+                  <strong>{row.employeeCode} · {row.employeeName}</strong>
+                  <span className="attendance-history-meta">{shiftTime(row)}</span>
+                  <span className="attendance-history-meta">{row.locationName}</span>
+                  <span className="attendance-history-meta">Vào {punchLabel(row.checkIn)}</span>
+                  <span className="attendance-history-meta">Ra {punchLabel(row.checkOut)}</span>
+                  <span className="attendance-history-badge">{status.label}</span>
+                </div>
+              )
+            }}
+          />
+        )}
+      </Card>
     </div>
-    {error ? <Alert role="alert" type="error" showIcon title={error}
-      action={<Button onClick={() => setQuery((current) => ({ ...current }))}>Thử lại</Button>} />
-      : view === 'list'
-      ? <Table rowKey="id" columns={columns} dataSource={rows} loading={loading} scroll={{ x: 960 }}
-          locale={{ emptyText: loading ? 'Đang tải…' : emptyMessage }} />
-      : <WeekGrid from={query.from} rows={rows} loading={loading}
-          label="Lịch sử ghi nhận từ thứ hai đến chủ nhật" emptyMessage={emptyMessage}
-          renderCard={(row) => {
-            const status = checkInAppearance(row)
-            return <div key={row.id} className={`attendance-history-card ${status.tone}`}>
-              <strong>{row.employeeCode} · {row.employeeName}</strong>
-              <span>{shiftTime(row)}</span>
-              <span>{row.locationName}</span>
-              <span>Vào {punchLabel(row.checkIn)}</span>
-              <span>Ra {punchLabel(row.checkOut)}</span>
-              <strong>{status.label}</strong>
-            </div>
-          }} />}
-  </Card>
+  )
 }
