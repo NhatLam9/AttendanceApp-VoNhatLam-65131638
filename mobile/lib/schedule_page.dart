@@ -126,26 +126,74 @@ class _SchedulePageState extends State<SchedulePage> {
     }
   }
 
+  Widget _buildPeriodTab({
+    required String label,
+    required bool selected,
+    required bool busy,
+    required VoidCallback onTap,
+  }) {
+    const primarySlate = Color(0xFF465B84);
+    const softIceTint = Color(0xFFEBF1F8);
+    const textMuted = Color(0xFF64748B);
+
+    return InkWell(
+      onTap: busy ? null : onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? softIceTint : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (selected) ...[
+              const Icon(Icons.check, size: 15, color: primarySlate),
+              const SizedBox(width: 4),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                color: selected ? primarySlate : textMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final busy = _loading || _signingOut;
     final range = _range;
     final theme = Theme.of(context);
 
+    const primarySlate = Color(0xFF465B84);
+    const softIceTint = Color(0xFFEBF1F8);
+    const textDark = Color(0xFF1F2D46);
+    const textMuted = Color(0xFF64748B);
+    const borderColor = Color(0xFFE2E8F0);
+    const subtleBg = Color(0xFFF8FAFC);
+
     return Scaffold(
+      backgroundColor: Colors.white,
       appBar: AppBar(
-        title: const Text('Lịch làm việc'),
+        backgroundColor: Colors.white,
+        elevation: 0,
+        scrolledUnderElevation: 0.5,
+        title: const Text(
+          'Lịch làm việc',
+          style: TextStyle(color: textDark, fontWeight: FontWeight.w700),
+        ),
         actions: [
-          TextButton(
-            onPressed: busy
-                ? null
-                : () => _openAttendancePage(ClockPage(session: widget.session)),
-            child: const Text('Chấm công'),
-          ),
           IconButton(
             onPressed: busy ? null : _logout,
             tooltip: 'Đăng xuất',
-            icon: const Icon(Icons.logout),
+            icon: const Icon(Icons.logout, color: primarySlate),
           ),
         ],
       ),
@@ -156,117 +204,335 @@ class _SchedulePageState extends State<SchedulePage> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
-              Text(widget.username, style: theme.textTheme.titleMedium),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: busy
-                      ? null
-                      : () => _openAttendancePage(
-                          AttendanceHistoryPage(session: widget.session),
-                        ),
-                  icon: const Icon(Icons.history),
-                  label: const Text('Lịch sử chấm công'),
-                ),
-              ),
-              const SizedBox(height: 4),
+              // Hàng thao tác nhanh: mã nhân viên + Lịch sử + Chấm công
               Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  ChoiceChip(
-                    label: const Text('Tuần'),
-                    selected: _period == SchedulePeriod.week,
-                    onSelected: busy
-                        ? null
-                        : (selected) {
-                            if (selected) {
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: subtleBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: borderColor),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.person_outline,
+                          size: 16,
+                          color: textMuted,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          widget.username,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: textDark,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: busy
+                            ? null
+                            : () => _openAttendancePage(
+                                AttendanceHistoryPage(session: widget.session),
+                              ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: textDark,
+                          side: const BorderSide(color: borderColor),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        icon: const Icon(Icons.history, size: 16),
+                        label: const Text(
+                          'Lịch sử chấm công',
+                          style: TextStyle(fontSize: 13),
+                        ),
+                      ),
+                      FilledButton.icon(
+                        onPressed: busy
+                            ? null
+                            : () => _openAttendancePage(
+                                ClockPage(session: widget.session),
+                              ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: primarySlate,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        icon: const Icon(Icons.fingerprint, size: 16),
+                        label: const Text(
+                          'Chấm công',
+                          style: TextStyle(fontSize: 13),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+
+              // Bộ lọc Tuần | Tháng và nút Hôm nay
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: subtleBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: borderColor),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildPeriodTab(
+                          label: 'Tuần',
+                          selected: _period == SchedulePeriod.week,
+                          busy: busy,
+                          onTap: () {
+                            if (_period != SchedulePeriod.week) {
                               _period = SchedulePeriod.week;
                               _load();
                             }
                           },
-                  ),
-                  ChoiceChip(
-                    label: const Text('Tháng'),
-                    selected: _period == SchedulePeriod.month,
-                    onSelected: busy
-                        ? null
-                        : (selected) {
-                            if (selected) {
+                        ),
+                        _buildPeriodTab(
+                          label: 'Tháng',
+                          selected: _period == SchedulePeriod.month,
+                          busy: busy,
+                          onTap: () {
+                            if (_period != SchedulePeriod.month) {
                               _period = SchedulePeriod.month;
                               _load();
                             }
                           },
+                        ),
+                      ],
+                    ),
                   ),
-                  TextButton(
+                  OutlinedButton(
                     onPressed: busy
                         ? null
                         : () {
                             _anchor = _todayInVietnam();
                             _load();
                           },
-                    child: const Text('Hôm nay'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: primarySlate,
+                      side: const BorderSide(color: borderColor),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    child: const Text(
+                      'Hôm nay',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ],
               ),
+              const SizedBox(height: 8),
+
+              // Điều hướng khoảng ngày
               Row(
                 children: [
                   IconButton(
                     onPressed: busy ? null : () => _navigate(-1),
                     tooltip: 'Kỳ trước',
-                    icon: const Icon(Icons.chevron_left),
+                    icon: const Icon(Icons.chevron_left, color: textDark),
                   ),
                   Expanded(
                     child: Text(
                       '${_display(_iso(range.from))} – ${_display(_iso(range.to))}',
                       textAlign: TextAlign.center,
-                      style: theme.textTheme.titleSmall,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: textDark,
+                      ),
                     ),
                   ),
                   IconButton(
                     onPressed: busy ? null : () => _navigate(1),
                     tooltip: 'Kỳ sau',
-                    icon: const Icon(Icons.chevron_right),
+                    icon: const Icon(Icons.chevron_right, color: textDark),
                   ),
                 ],
               ),
-              if (_loading) const LinearProgressIndicator(),
-              if (_error case final String message) ...[
+
+              if (_loading) ...[
+                const SizedBox(height: 4),
+                const LinearProgressIndicator(
+                  color: primarySlate,
+                  backgroundColor: softIceTint,
+                ),
                 const SizedBox(height: 12),
-                Text(message, style: TextStyle(color: theme.colorScheme.error)),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton(
-                    onPressed: busy ? null : _load,
-                    child: const Text('Thử lại'),
+              ] else
+                const SizedBox(height: 8),
+
+              if (_error case final String message) ...[
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.errorContainer.withValues(
+                      alpha: 0.35,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        message,
+                        style: TextStyle(color: theme.colorScheme.error),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: busy ? null : _load,
+                        child: const Text('Thử lại'),
+                      ),
+                    ],
                   ),
                 ),
               ] else if (!_loading && _shifts.isEmpty)
                 const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Text('Không có ca làm việc trong khoảng này.'),
+                  padding: EdgeInsets.symmetric(vertical: 32),
+                  child: Center(
+                    child: Text(
+                      'Không có ca làm việc trong khoảng này.',
+                      style: TextStyle(color: textMuted),
+                    ),
+                  ),
                 ),
+
+              // Danh sách thẻ ca làm việc
               for (final shift in _shifts)
-                Card(
-                  child: Padding(
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Container(
                     padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: borderColor),
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          _display(shift.date),
-                          style: theme.textTheme.labelLarge,
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              _display(shift.date),
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w500,
+                                color: textMuted,
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: softIceTint,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '${shift.start.substring(0, 5)} – ${shift.end.substring(0, 5)}',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: primarySlate,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 4),
-                        Text(shift.name, style: theme.textTheme.titleMedium),
+                        const SizedBox(height: 8),
                         Text(
-                          '${shift.start.substring(0, 5)} – ${shift.end.substring(0, 5)}',
+                          shift.name,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: textDark,
+                          ),
                         ),
-                        const SizedBox(height: 4),
-                        Text(shift.location),
-                        if (shift.address case final String address
-                            when address.isNotEmpty)
-                          Text(address, style: theme.textTheme.bodySmall),
+                        const SizedBox(height: 8),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.only(top: 2),
+                              child: Icon(
+                                Icons.location_on_outlined,
+                                size: 16,
+                                color: textMuted,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    shift.location,
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: textDark,
+                                    ),
+                                  ),
+                                  if (shift.address case final String address
+                                      when address.isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      address,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        color: textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ],
                     ),
                   ),

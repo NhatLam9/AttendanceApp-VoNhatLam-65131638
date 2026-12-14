@@ -19,6 +19,16 @@ class ClockPage extends StatefulWidget {
 }
 
 class _ClockPageState extends State<ClockPage> {
+  static const _primarySlate = Color(0xFF465B84);
+  static const _softIceTint = Color(0xFFEBF1F8);
+  static const _textDark = Color(0xFF1F2D46);
+  static const _textMuted = Color(0xFF64748B);
+  static const _borderColor = Color(0xFFE2E8F0);
+  static const _warningBg = Color(0xFFFEF3C7);
+  static const _warningText = Color(0xFFB45309);
+  static const _successBg = Color(0xFFDCFCE7);
+  static const _successText = Color(0xFF15803D);
+
   AttendanceToday? _today;
   AttendanceShift? _selected;
   Position? _position;
@@ -229,83 +239,154 @@ class _ClockPageState extends State<ClockPage> {
   String _shiftHours(AttendanceShift shift) =>
       '${shift.start.substring(0, 5)} – ${shift.end.substring(0, 5)}';
 
-  String _punchText(String label, AttendancePunch punch) =>
-      '$label ${formatVietnamTime(punch.checkTime)} · ${attendanceStatusLabel(punch)}';
-
-  Widget _panel(Widget child) => Card(
-    margin: EdgeInsets.zero,
-    elevation: 0,
-    color: Theme.of(context).colorScheme.surface,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(18),
-      side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+  Widget _panel(Widget child) => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: _borderColor),
     ),
-    child: Padding(padding: const EdgeInsets.all(16), child: child),
+    child: child,
   );
 
+  Widget _statusBadge(AttendancePunch punch) {
+    final label = attendanceStatusLabel(punch);
+    final isIssue =
+        label.toLowerCase().contains('muộn') ||
+        label.toLowerCase().contains('sớm');
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: isIssue ? _warningBg : _successBg,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: isIssue ? _warningText : _successText,
+        ),
+      ),
+    );
+  }
+
   Widget _shiftPanel(AttendanceShift shift) {
-    final theme = Theme.of(context);
     final shifts = _today!.shifts;
+    final statusPunch = shift.checkOut ?? shift.checkIn;
+
+    final timeParts = <String>[_shiftHours(shift)];
+    if (shift.checkIn case final AttendancePunch punch) {
+      timeParts.add('Vào ${formatVietnamTime(punch.checkTime)}');
+    }
+    if (shift.checkOut case final AttendancePunch punch) {
+      timeParts.add('Ra ${formatVietnamTime(punch.checkTime)}');
+    }
+
     return _panel(
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (shifts.length == 1)
-            Text(shift.name, style: theme.textTheme.titleLarge)
-          else
-            DropdownButton<int>(
-              value: shift.id,
-              isExpanded: true,
-              underline: const SizedBox.shrink(),
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: theme.colorScheme.onSurface,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: shifts.length == 1
+                    ? Text(
+                        shift.name,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: _textDark,
+                        ),
+                      )
+                    : DropdownButton<int>(
+                        value: shift.id,
+                        isExpanded: true,
+                        underline: const SizedBox.shrink(),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: _textDark,
+                        ),
+                        onChanged: _busy ? null : _selectShift,
+                        items: [
+                          for (final option in shifts)
+                            DropdownMenuItem(
+                              value: option.id,
+                              child: Text(
+                                '${option.name} · ${_shiftHours(option)}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                      ),
               ),
-              onChanged: _busy ? null : _selectShift,
-              items: [
-                for (final option in shifts)
-                  DropdownMenuItem(
-                    value: option.id,
-                    child: Text(
-                      '${option.name} · ${_shiftHours(option)}',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
+              if (statusPunch != null) ...[
+                const SizedBox(width: 8),
+                _statusBadge(statusPunch),
               ],
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            timeParts.join(' · '),
+            style: const TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w500,
+              color: _primarySlate,
             ),
-          if (shifts.length == 1)
-            Text(_shiftHours(shift), style: theme.textTheme.bodyLarge),
-          const SizedBox(height: 12),
+          ),
+          if (shift.checkIn == null &&
+              shift.checkOut == null &&
+              !shift.checkInOpen) ...[
+            const SizedBox(height: 6),
+            const Text(
+              'Ca đã kết thúc và chưa có lượt vào.',
+              style: TextStyle(fontSize: 13, color: _textMuted),
+            ),
+          ],
+          const Divider(height: 24, color: _borderColor),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(
-                Icons.place_outlined,
-                color: AttendanceLocationMap.siteColor,
+              const Padding(
+                padding: EdgeInsets.only(top: 1),
+                child: Icon(
+                  Icons.place_outlined,
+                  size: 18,
+                  color: AttendanceLocationMap.siteColor,
+                ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(shift.location, style: theme.textTheme.titleSmall),
+                    Text(
+                      shift.location,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: _textDark,
+                      ),
+                    ),
                     if (shift.address case final String address
-                        when address.isNotEmpty)
-                      Text(address, style: theme.textTheme.bodySmall),
+                        when address.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        address,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: _textMuted,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
             ],
           ),
-          if (shift.checkIn != null || shift.checkOut != null) ...[
-            const Divider(height: 24),
-            if (shift.checkIn case final AttendancePunch punch)
-              Text(_punchText('Vào', punch)),
-            if (shift.checkOut case final AttendancePunch punch)
-              Text(_punchText('Ra', punch)),
-          ] else if (!shift.checkInOpen) ...[
-            const SizedBox(height: 12),
-            const Text('Ca đã kết thúc và chưa có lượt vào.'),
-          ],
         ],
       ),
     );
@@ -323,84 +404,119 @@ class _ClockPageState extends State<ClockPage> {
         : attendanceDistanceMeters(site, device);
     final radius = shift.locationRadiusMeters;
     final isInside = distance != null && distance <= radius;
-    final status = distance == null
-        ? 'Chưa kiểm tra vị trí'
+
+    final statusText = distance == null
+        ? 'Chưa kiểm tra vị trí · Bán kính cho phép $radius m'
         : isInside
-        ? 'Trong vùng chấm công'
-        : 'Ngoài vùng chấm công';
-    final detail = distance == null
-        ? 'Bán kính cho phép $radius m'
-        : 'Cách điểm ${distance.round()} m · Bán kính $radius m';
+        ? 'Trong vùng chấm công · Cách ${distance.round()} m (Bán kính $radius m)'
+        : 'Ngoài vùng chấm công · Cách ${distance.round()} m (Bán kính $radius m)';
+
     final statusColor = distance == null
-        ? theme.colorScheme.onSurface
+        ? _textMuted
         : isInside
         ? AttendanceLocationMap.siteColor
         : theme.colorScheme.error;
+
+    final statusIcon = distance == null
+        ? Icons.info_outline
+        : isInside
+        ? Icons.check_circle_outline
+        : Icons.error_outline;
 
     return _panel(
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 10,
-            runSpacing: 2,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            alignment: WrapAlignment.spaceBetween,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Vị trí chấm công', style: theme.textTheme.titleMedium),
+              const Text(
+                'Vị trí chấm công',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: _textDark,
+                ),
+              ),
               TextButton.icon(
                 onPressed: _busy ? null : () => _measure(shift),
-                icon: const Icon(Icons.my_location, size: 18),
-                label: Text(position == null ? 'Lấy vị trí' : 'Lấy lại vị trí'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          AttendanceLocationMap(
-            key: ValueKey((shift.id, _mapRevision)),
-            site: site,
-            radiusMeters: radius,
-            device: device,
-            distanceMeters: distance,
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 14,
-            runSpacing: 4,
-            children: [
-              _legend(
-                Icons.location_on,
-                AttendanceLocationMap.siteColor,
-                'Điểm chấm công',
-              ),
-              if (position != null)
-                _legend(
-                  Icons.circle,
-                  AttendanceLocationMap.deviceColor,
-                  'Vị trí của bạn',
+                style: TextButton.styleFrom(
+                  foregroundColor: _primarySlate,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
                 ),
+                icon: const Icon(Icons.my_location, size: 18),
+                label: Text(
+                  position == null ? 'Lấy vị trí' : 'Lấy lại vị trí',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
             ],
           ),
-          const Divider(height: 22),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: AttendanceLocationMap(
+              key: ValueKey((shift.id, _mapRevision)),
+              site: site,
+              radiusMeters: radius,
+              device: device,
+              distanceMeters: distance,
+            ),
+          ),
+          const SizedBox(height: 12),
           Semantics(
             liveRegion: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  status,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: statusColor,
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Icon(statusIcon, size: 16, color: statusColor),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        statusText,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: distance == null
+                              ? FontWeight.w400
+                              : FontWeight.w600,
+                          color: statusColor,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                Text(detail, style: theme.textTheme.bodySmall),
-                if (position != null)
+                if (position != null) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 14,
+                    runSpacing: 4,
+                    children: [
+                      _legend(
+                        Icons.location_on,
+                        AttendanceLocationMap.siteColor,
+                        'Điểm chấm công',
+                      ),
+                      _legend(
+                        Icons.circle,
+                        AttendanceLocationMap.deviceColor,
+                        'Vị trí của bạn',
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
                   Text(
                     position.accuracy.isFinite && position.accuracy > 0
                         ? 'GPS lúc ${formatVietnamTime(position.timestamp)} · Sai số khoảng ${position.accuracy.round()} m'
                         : 'GPS lúc ${formatVietnamTime(position.timestamp)}',
-                    style: theme.textTheme.bodySmall,
+                    style: const TextStyle(fontSize: 12, color: _textMuted),
                   ),
+                ],
               ],
             ),
           ),
@@ -412,9 +528,9 @@ class _ClockPageState extends State<ClockPage> {
   Widget _legend(IconData icon, Color color, String label) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Icon(icon, color: color, size: 14),
+      Icon(icon, color: color, size: 13),
       const SizedBox(width: 4),
-      Text(label, style: Theme.of(context).textTheme.labelSmall),
+      Text(label, style: const TextStyle(fontSize: 12, color: _textMuted)),
     ],
   );
 
@@ -424,44 +540,65 @@ class _ClockPageState extends State<ClockPage> {
 
     final theme = Theme.of(context);
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        border: Border(
-          top: BorderSide(color: theme.colorScheme.outlineVariant),
-        ),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: _borderColor)),
       ),
       child: SafeArea(
         top: false,
-        minimum: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+        minimum: const EdgeInsets.fromLTRB(16, 12, 16, 14),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (_progress case final String message) ...[
-              Semantics(liveRegion: true, child: Text(message)),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  message,
+                  style: const TextStyle(fontSize: 13, color: _textDark),
+                ),
+              ),
               const SizedBox(height: 6),
-              const LinearProgressIndicator(),
-              const SizedBox(height: 8),
+              const LinearProgressIndicator(
+                color: _primarySlate,
+                backgroundColor: _softIceTint,
+              ),
+              const SizedBox(height: 10),
             ],
             if (_error case final String message)
               Padding(
-                padding: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.only(bottom: 10),
                 child: Semantics(
                   liveRegion: true,
                   child: Text(
                     message,
-                    style: TextStyle(color: theme.colorScheme.error),
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: theme.colorScheme.error,
+                    ),
                   ),
                 ),
               ),
             if (shift != null && action != null)
               FilledButton(
-                style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
+                style: FilledButton.styleFrom(
+                  backgroundColor: _primarySlate,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(50),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
                 onPressed: _busy ? null : () => _measure(shift, type: action),
                 child: Text(
                   action == PunchType.checkIn
                       ? 'Chấm công vào'
                       : 'Chấm công ra',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
           ],
@@ -474,16 +611,22 @@ class _ClockPageState extends State<ClockPage> {
   Widget build(BuildContext context) {
     final shift = _selected;
     final today = _today;
-    final theme = Theme.of(context);
     return Scaffold(
-      backgroundColor: theme.colorScheme.surfaceContainerLow,
+      backgroundColor: Colors.white,
       appBar: AppBar(
-        title: const Text('Chấm công'),
+        backgroundColor: Colors.white,
+        elevation: 0,
+        scrolledUnderElevation: 0.5,
+        foregroundColor: _textDark,
+        title: const Text(
+          'Chấm công',
+          style: TextStyle(color: _textDark, fontWeight: FontWeight.w700),
+        ),
         actions: [
           IconButton(
             tooltip: 'Tải lại',
             onPressed: _busy ? null : _load,
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Icons.refresh, color: _primarySlate),
           ),
         ],
       ),
@@ -496,17 +639,30 @@ class _ClockPageState extends State<ClockPage> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
             children: [
-              if (_loading) const LinearProgressIndicator(),
+              if (_loading) ...[
+                const LinearProgressIndicator(
+                  color: _primarySlate,
+                  backgroundColor: _softIceTint,
+                ),
+                const SizedBox(height: 10),
+              ],
               if (today != null) ...[
                 Text(
                   'Hôm nay · ${today.date.split('-').reversed.join('/')}',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: _textMuted,
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 if (shift == null)
-                  _panel(const Text('Hôm nay bạn không có ca được phân.'))
+                  _panel(
+                    const Text(
+                      'Hôm nay bạn không có ca được phân.',
+                      style: TextStyle(color: _textMuted),
+                    ),
+                  )
                 else ...[
                   _shiftPanel(shift),
                   const SizedBox(height: 14),

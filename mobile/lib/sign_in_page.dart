@@ -103,8 +103,33 @@ class _SignInPageState extends State<SignInPage> {
     final message = retrySeconds > 0
         ? '$cooldownReason Hãy thử lại sau $retrySeconds giây.'
         : _error ?? widget.notice;
+
+    const primarySlate = Color(0xFF465B84);
+    const softIceTint = Color(0xFFEBF1F8);
+    const textDark = Color(0xFF1F2D46);
+    const textMuted = Color(0xFF64748B);
+    const borderColor = Color(0xFFE2E8F0);
+
+    final inputBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: borderColor),
+    );
+    final focusedBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: primarySlate, width: 1.5),
+    );
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Chấm công')),
+      backgroundColor: Colors.white,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        scrolledUnderElevation: 0.5,
+        title: const Text(
+          'Chấm công',
+          style: TextStyle(color: textDark, fontWeight: FontWeight.w700),
+        ),
+      ),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -117,15 +142,57 @@ class _SignInPageState extends State<SignInPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        'Đăng nhập nhân viên',
-                        style: theme.textTheme.headlineSmall,
+                      Center(
+                        child: Container(
+                          width: 64,
+                          height: 64,
+                          decoration: BoxDecoration(
+                            color: softIceTint,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: const Icon(
+                            Icons.check_circle_outline_rounded,
+                            color: primarySlate,
+                            size: 32,
+                          ),
+                        ),
                       ),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Đăng nhập nhân viên',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                          color: textDark,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Hệ thống chấm công nội bộ',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 14, color: textMuted),
+                      ),
+                      const SizedBox(height: 28),
                       if (message != null) ...[
-                        Text(
-                          message,
-                          style: TextStyle(color: theme.colorScheme.error),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.errorContainer.withValues(
+                              alpha: 0.35,
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            message,
+                            style: TextStyle(
+                              color: theme.colorScheme.error,
+                              fontSize: 13.5,
+                            ),
+                          ),
                         ),
                         const SizedBox(height: 16),
                       ],
@@ -135,9 +202,13 @@ class _SignInPageState extends State<SignInPage> {
                         autofillHints: const [AutofillHints.username],
                         textInputAction: TextInputAction.next,
                         maxLength: 50,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: 'Tên đăng nhập',
-                          border: OutlineInputBorder(),
+                          hintText: 'Nhập tên đăng nhập',
+                          prefixIcon: const Icon(Icons.person_outline),
+                          border: inputBorder,
+                          enabledBorder: inputBorder,
+                          focusedBorder: focusedBorder,
                           counterText: '',
                         ),
                         validator: (value) =>
@@ -155,7 +226,10 @@ class _SignInPageState extends State<SignInPage> {
                         onFieldSubmitted: (_) => _signIn(),
                         decoration: InputDecoration(
                           labelText: 'Mật khẩu',
-                          border: const OutlineInputBorder(),
+                          prefixIcon: const Icon(Icons.lock_outline),
+                          border: inputBorder,
+                          enabledBorder: inputBorder,
+                          focusedBorder: focusedBorder,
                           counterText: '',
                           suffixIcon: IconButton(
                             tooltip: _hidePassword
@@ -165,8 +239,8 @@ class _SignInPageState extends State<SignInPage> {
                                 setState(() => _hidePassword = !_hidePassword),
                             icon: Icon(
                               _hidePassword
-                                  ? Icons.visibility
-                                  : Icons.visibility_off,
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
                             ),
                           ),
                         ),
@@ -174,10 +248,24 @@ class _SignInPageState extends State<SignInPage> {
                             ? 'Nhập mật khẩu.'
                             : null,
                       ),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 24),
                       FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: primarySlate,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size.fromHeight(48),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
                         onPressed: _busy || retrySeconds > 0 ? null : _signIn,
-                        child: Text(_busy ? 'Đang đăng nhập…' : 'Đăng nhập'),
+                        child: Text(
+                          _busy
+                              ? 'Đang đăng nhập…'
+                              : retrySeconds > 0
+                              ? 'Thử lại sau ${retrySeconds}s'
+                              : 'Đăng nhập',
+                        ),
                       ),
                     ],
                   ),
