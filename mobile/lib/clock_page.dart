@@ -239,6 +239,9 @@ class _ClockPageState extends State<ClockPage> {
   String _shiftHours(AttendanceShift shift) =>
       '${shift.start.substring(0, 5)} – ${shift.end.substring(0, 5)}';
 
+  String _punchText(String label, AttendancePunch punch) =>
+      '$label ${formatVietnamTime(punch.checkTime)} · ${attendanceStatusLabel(punch)}';
+
   Widget _panel(Widget child) => Container(
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
@@ -249,39 +252,13 @@ class _ClockPageState extends State<ClockPage> {
     child: child,
   );
 
-  Widget _statusBadge(AttendancePunch punch) {
-    final label = attendanceStatusLabel(punch);
-    final isIssue =
-        label.toLowerCase().contains('muộn') ||
-        label.toLowerCase().contains('sớm');
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: isIssue ? _warningBg : _successBg,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: isIssue ? _warningText : _successText,
-        ),
-      ),
-    );
-  }
-
   Widget _shiftPanel(AttendanceShift shift) {
     final shifts = _today!.shifts;
     final statusPunch = shift.checkOut ?? shift.checkIn;
-
-    final timeParts = <String>[_shiftHours(shift)];
-    if (shift.checkIn case final AttendancePunch punch) {
-      timeParts.add('Vào ${formatVietnamTime(punch.checkTime)}');
-    }
-    if (shift.checkOut case final AttendancePunch punch) {
-      timeParts.add('Ra ${formatVietnamTime(punch.checkTime)}');
-    }
+    final statusLabel = statusPunch == null
+        ? ''
+        : attendanceStatusLabel(statusPunch).toLowerCase();
+    final isIssue = statusLabel.contains('muộn') || statusLabel.contains('sớm');
 
     return _panel(
       Column(
@@ -322,31 +299,30 @@ class _ClockPageState extends State<ClockPage> {
                         ],
                       ),
               ),
-              if (statusPunch != null) ...[
+              if (shifts.length == 1) ...[
                 const SizedBox(width: 8),
-                _statusBadge(statusPunch),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _softIceTint,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    _shiftHours(shift),
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: _primarySlate,
+                    ),
+                  ),
+                ),
               ],
             ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            timeParts.join(' · '),
-            style: const TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w500,
-              color: _primarySlate,
-            ),
-          ),
-          if (shift.checkIn == null &&
-              shift.checkOut == null &&
-              !shift.checkInOpen) ...[
-            const SizedBox(height: 6),
-            const Text(
-              'Ca đã kết thúc và chưa có lượt vào.',
-              style: TextStyle(fontSize: 13, color: _textMuted),
-            ),
-          ],
-          const Divider(height: 24, color: _borderColor),
+          const SizedBox(height: 10),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -387,6 +363,48 @@ class _ClockPageState extends State<ClockPage> {
               ),
             ],
           ),
+          if (shift.checkIn != null || shift.checkOut != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: isIssue ? _warningBg : _successBg,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (shift.checkIn case final AttendancePunch punch)
+                    Text(
+                      _punchText('Vào', punch),
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: isIssue ? _warningText : _successText,
+                      ),
+                    ),
+                  if (shift.checkOut case final AttendancePunch punch) ...[
+                    if (shift.checkIn != null) const SizedBox(height: 4),
+                    Text(
+                      _punchText('Ra', punch),
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: isIssue ? _warningText : _successText,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ] else if (!shift.checkInOpen) ...[
+            const SizedBox(height: 10),
+            const Text(
+              'Ca đã kết thúc và chưa có lượt vào.',
+              style: TextStyle(fontSize: 13, color: _textMuted),
+            ),
+          ],
         ],
       ),
     );
@@ -404,19 +422,19 @@ class _ClockPageState extends State<ClockPage> {
         : attendanceDistanceMeters(site, device);
     final radius = shift.locationRadiusMeters;
     final isInside = distance != null && distance <= radius;
-
-    final statusText = distance == null
-        ? 'Chưa kiểm tra vị trí · Bán kính cho phép $radius m'
+    final status = distance == null
+        ? 'Chưa kiểm tra vị trí'
         : isInside
-        ? 'Trong vùng chấm công · Cách ${distance.round()} m (Bán kính $radius m)'
-        : 'Ngoài vùng chấm công · Cách ${distance.round()} m (Bán kính $radius m)';
-
+        ? 'Trong vùng chấm công'
+        : 'Ngoài vùng chấm công';
+    final detail = distance == null
+        ? 'Bán kính cho phép $radius m'
+        : 'Cách điểm ${distance.round()} m · Bán kính $radius m';
     final statusColor = distance == null
-        ? _textMuted
+        ? _textDark
         : isInside
         ? AttendanceLocationMap.siteColor
         : theme.colorScheme.error;
-
     final statusIcon = distance == null
         ? Icons.info_outline
         : isInside
@@ -478,15 +496,25 @@ class _ClockPageState extends State<ClockPage> {
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(
-                        statusText,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: distance == null
-                              ? FontWeight.w400
-                              : FontWeight.w600,
-                          color: statusColor,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            status,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: statusColor,
+                            ),
+                          ),
+                          Text(
+                            detail,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: _textMuted,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
