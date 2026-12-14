@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'approved_leave_badge.dart';
 import 'attendance_api.dart';
 import 'attendance_history_page.dart';
 import 'clock_page.dart';
@@ -494,13 +495,21 @@ class _SchedulePageState extends State<SchedulePage> {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        Text(
-                          shift.name,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: textDark,
-                          ),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              shift.name,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: textDark,
+                              ),
+                            ),
+                            if (shift.isOnLeave) const ApprovedLeaveBadge(),
+                          ],
                         ),
                         const SizedBox(height: 8),
                         Row(

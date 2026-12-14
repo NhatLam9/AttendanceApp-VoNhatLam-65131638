@@ -5,7 +5,7 @@ export type CheckInStatus = 'OnTime' | 'Late'
 
 export type HistoryFilters = {
   keyword?: string
-  checkInStatus?: CheckInStatus
+  checkInStatus?: CheckInStatus | 'OnLeave'
 }
 
 export type AttendanceHistoryQuery = DateRange & HistoryFilters & { includeScheduled: boolean }
@@ -25,6 +25,7 @@ export type AttendanceShift = {
   startTime: string
   endTime: string
   locationName: string
+  isOnLeave: boolean
   checkIn: AttendancePunch | null
   checkOut: AttendancePunch | null
 }

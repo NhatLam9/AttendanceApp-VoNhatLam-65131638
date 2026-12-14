@@ -59,6 +59,7 @@ void main() {
                 'endTime': '17:00:00',
                 'locationName': 'Văn phòng chính',
                 'address': 'Nha Trang',
+                'isOnLeave': true,
               },
             ]);
           case '/api/me/attendance':
@@ -119,6 +120,17 @@ void main() {
             return jsonResponse([
               {
                 'workDate':
+                    "${query['year']}-${query['month']!.padLeft(2, '0')}-02",
+                'shiftName': 'Ca nghỉ đã duyệt',
+                'startTime': '08:00:00',
+                'endTime': '17:00:00',
+                'locationName': 'Văn phòng chính',
+                'isOnLeave': true,
+                'checkIn': null,
+                'checkOut': null,
+              },
+              {
+                'workDate':
                     "${query['year']}-${query['month']!.padLeft(2, '0')}-01",
                 'shiftName': 'Ca hành chính',
                 'startTime': '08:00:00',
@@ -151,6 +163,7 @@ void main() {
     expect(find.text('Lịch làm việc'), findsOneWidget);
     expect(find.text('Ca hành chính'), findsOneWidget);
     expect(find.text('08:00 – 17:00'), findsOneWidget);
+    expect(find.text('Nghỉ phép'), findsOneWidget);
     expect(await session.storage.read(key: api.storageKey), 'refresh-2');
     expect(
       requests.where((request) => request.url.path == '/api/auth/refresh'),
@@ -169,10 +182,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Vào 08:15 · Đi muộn (15 phút)'), findsOneWidget);
     expect(find.text('Ra · Chưa ghi nhận'), findsOneWidget);
+    expect(find.text('Nghỉ phép'), findsOneWidget);
+    expect(find.text('Vào · Chưa ghi nhận'), findsNothing);
     await tester.tap(find.byTooltip('Tháng trước'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Chưa có lượt chấm công trong tháng này.'),
+      find.text('Chưa có lượt chấm công hoặc ca nghỉ phép trong tháng này.'),
       findsOneWidget,
     );
     await tester.pageBack();

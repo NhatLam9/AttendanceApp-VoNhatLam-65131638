@@ -278,6 +278,12 @@ body {
   border-color: #bedfc9;
 }
 
+.attendance-history-card.on-leave {
+  color: #49326b;
+  background: #f4effb;
+  border-color: #daccef;
+}
+
 .attendance-history-card.late {
   color: #654600;
   background: #fff6d8;

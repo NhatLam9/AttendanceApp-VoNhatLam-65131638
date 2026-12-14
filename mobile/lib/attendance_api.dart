@@ -22,6 +22,7 @@ class WorkShift {
     required this.end,
     required this.location,
     this.address,
+    this.isOnLeave = false,
   });
 
   factory WorkShift.fromJson(Map<String, dynamic> json) => WorkShift(
@@ -31,6 +32,7 @@ class WorkShift {
     end: json['endTime'] as String,
     location: json['locationName'] as String,
     address: json['address'] as String?,
+    isOnLeave: json['isOnLeave'] == true,
   );
 
   final String date;
@@ -39,6 +41,7 @@ class WorkShift {
   final String end;
   final String location;
   final String? address;
+  final bool isOnLeave;
 }
 
 enum PunchType { checkIn, checkOut }

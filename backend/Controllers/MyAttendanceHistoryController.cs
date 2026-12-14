@@ -20,11 +20,12 @@ public sealed class MyAttendanceHistoryController(AttendanceDbContext db) : Cont
 
         var from = new DateOnly(year, month, 1);
         var to = new DateOnly(year, month, DateTime.DaysInMonth(year, month));
-        var rows = await db.Database.SqlQuery<AttendanceHistoryRow>($"""
+        const string sql = $$"""
             SELECT a.id AS Id, a.work_date AS WorkDate, s.shift_name AS ShiftName,
                    s.start_time AS StartTime, s.end_time AS EndTime, l.location_name AS LocationName,
                    ci.check_time AS CheckInUtc, ci.status AS CheckInStatus, ci.late_minutes AS LateMinutes,
-                   co.check_time AS CheckOutUtc, co.status AS CheckOutStatus
+                   co.check_time AS CheckOutUtc, co.status AS CheckOutStatus,
+                   {{ApprovedLeaveCalendar.IsOnLeave}}
             FROM dbo.shift_assignments AS a
             JOIN dbo.shifts AS s ON s.id = a.shift_id
             JOIN dbo.work_locations AS l ON l.id = a.work_location_id
@@ -42,15 +43,18 @@ public sealed class MyAttendanceHistoryController(AttendanceDbContext db) : Cont
                   AND log.check_type = 'OUT' AND log.deleted = 0
                 ORDER BY log.check_time, log.id
             ) AS co
-            WHERE a.employee_id = {employeeId} AND a.deleted = 0 AND a.work_date BETWEEN {from} AND {to}
-              AND (ci.check_time IS NOT NULL OR co.check_time IS NOT NULL)
-            """).OrderByDescending(row => row.WorkDate).ThenBy(row => row.StartTime)
+            WHERE a.employee_id = {0} AND a.deleted = 0 AND a.work_date BETWEEN {1} AND {2}
+            """;
+
+        var rows = await db.Database.SqlQueryRaw<AttendanceHistoryRow>(sql, employeeId, from, to)
+            .Where(row => row.IsOnLeave || row.CheckInUtc != null || row.CheckOutUtc != null)
+            .OrderByDescending(row => row.WorkDate).ThenBy(row => row.StartTime)
             .ThenBy(row => row.Id).ToListAsync(ct);
 
         return rows.Select(row => new AttendanceHistoryShift(
             row.Id, row.WorkDate, row.ShiftName, row.StartTime, row.EndTime, row.LocationName,
             ToPunch(row.CheckInUtc, row.CheckInStatus, row.LateMinutes.GetValueOrDefault()),
-            ToPunch(row.CheckOutUtc, row.CheckOutStatus, 0))).ToList();
+            ToPunch(row.CheckOutUtc, row.CheckOutStatus, 0), row.IsOnLeave)).ToList();
     }
 
     private static AttendancePunch? ToPunch(DateTime? time, string? status, int lateMinutes) =>
@@ -60,8 +64,8 @@ public sealed class MyAttendanceHistoryController(AttendanceDbContext db) : Cont
 
     private sealed record AttendanceHistoryRow(long Id, DateOnly WorkDate, string ShiftName, TimeOnly StartTime,
         TimeOnly EndTime, string LocationName, DateTime? CheckInUtc, string? CheckInStatus, int? LateMinutes,
-        DateTime? CheckOutUtc, string? CheckOutStatus);
+        DateTime? CheckOutUtc, string? CheckOutStatus, bool IsOnLeave);
 }
 
 public sealed record AttendanceHistoryShift(long Id, DateOnly WorkDate, string ShiftName, TimeOnly StartTime,
-    TimeOnly EndTime, string LocationName, AttendancePunch? CheckIn, AttendancePunch? CheckOut);
+    TimeOnly EndTime, string LocationName, AttendancePunch? CheckIn, AttendancePunch? CheckOut, bool IsOnLeave);

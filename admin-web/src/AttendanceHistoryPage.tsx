@@ -13,7 +13,7 @@ const punchTime = new Intl.DateTimeFormat('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 })
 
-const emptyMessage = 'Tuần này chưa có ghi nhận theo bộ lọc.'
+const emptyMessage = 'Tuần này chưa có lượt chấm công hoặc ca nghỉ phép theo bộ lọc.'
 const refreshIntervalMs = 30_000
 
 function displayDate(date: string) {
@@ -44,11 +44,14 @@ const columns: TableColumnsType<AttendanceShift> = [
   { title: 'Nhân viên', key: 'employee', render: (_, row) => `${row.employeeCode} · ${row.employeeName}` },
   { title: 'Ca làm việc', key: 'shift', render: (_, row) => shiftTime(row) },
   { title: 'Điểm chấm công', dataIndex: 'locationName' },
-  { title: 'Giờ vào', dataIndex: 'checkIn', render: punchLabel },
-  { title: 'Giờ ra', dataIndex: 'checkOut', render: punchLabel },
-  { title: 'Trạng thái vào', key: 'status', render: (_, row) => {
+  { title: 'Giờ vào', dataIndex: 'checkIn', render: (punch, row) => row.isOnLeave && !punch ? '—' : punchLabel(punch) },
+  { title: 'Giờ ra', dataIndex: 'checkOut', render: (punch, row) => row.isOnLeave && !punch ? '—' : punchLabel(punch) },
+  { title: 'Trạng thái', key: 'status', render: (_, row) => {
     const status = checkInAppearance(row)
-    return <Tag color={status.color}>{status.label}</Tag>
+    return <Space wrap size={4}>
+      {row.isOnLeave && <Tag color="purple">Nghỉ phép</Tag>}
+      {(!row.isOnLeave || row.checkIn) && <Tag color={status.color}>{status.label}</Tag>}
+    </Space>
   } },
 ]
 
@@ -131,10 +134,11 @@ export default function AttendanceHistoryPage({ accessToken }: { accessToken: st
             <Form.Item className="attendance-filter-keyword" label="Nhân viên" name="keyword">
               <Input prefix={<SearchOutlined />} placeholder="Mã hoặc họ tên" maxLength={150} allowClear />
             </Form.Item>
-            <Form.Item className="attendance-filter-status" label="Trạng thái vào" name="checkInStatus">
+            <Form.Item className="attendance-filter-status" label="Trạng thái" name="checkInStatus">
               <Select allowClear placeholder="Tất cả" options={[
                 { value: 'OnTime', label: 'Đúng giờ' },
                 { value: 'Late', label: 'Đi trễ' },
+                { value: 'OnLeave', label: 'Nghỉ phép' },
               ]} />
             </Form.Item>
             <Space className="attendance-filter-actions" wrap>
@@ -179,9 +183,10 @@ export default function AttendanceHistoryPage({ accessToken }: { accessToken: st
             renderCard={(row) => {
               const hasPunch = Boolean(row.checkIn || row.checkOut)
               const status = checkInAppearance(row)
+              const tone = row.isOnLeave ? 'on-leave' : status.tone
               const label = hasPunch ? status.label : row.workDate > today ? 'Sắp tới' : 'Chưa chấm công'
               return (
-                <div key={row.id} className={`attendance-history-card ${status.tone}`}>
+                <div key={row.id} className={`attendance-history-card ${tone}`}>
                   <strong>{row.employeeCode} · {row.employeeName}</strong>
                   <span className="attendance-history-meta">{shiftTime(row)}</span>
                   <span className="attendance-history-meta">{row.locationName}</span>
@@ -189,7 +194,8 @@ export default function AttendanceHistoryPage({ accessToken }: { accessToken: st
                     <span className="attendance-history-meta">Vào {punchLabel(row.checkIn)}</span>
                     <span className="attendance-history-meta">Ra {punchLabel(row.checkOut)}</span>
                   </>}
-                  <span className="attendance-history-badge">{label}</span>
+                  {row.isOnLeave && <span className="attendance-history-badge">Nghỉ phép</span>}
+                  {(!row.isOnLeave || row.checkIn) && <span className="attendance-history-badge">{label}</span>}
                 </div>
               )
             }}

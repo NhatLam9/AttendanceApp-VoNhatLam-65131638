@@ -21,18 +21,22 @@ public sealed class MyScheduleController(AttendanceDbContext db) : ControllerBas
 
         var from = range.From.GetValueOrDefault();
         var to = range.To.GetValueOrDefault();
-        return await db.Database.SqlQuery<PersonalShift>($"""
+        const string sql = $$"""
             SELECT a.id AS Id, a.work_date AS WorkDate, s.shift_name AS ShiftName,
                    s.start_time AS StartTime, s.end_time AS EndTime,
-                   l.location_name AS LocationName, l.address AS Address
+                   l.location_name AS LocationName, l.address AS Address,
+                   {{ApprovedLeaveCalendar.IsOnLeave}}
             FROM dbo.shift_assignments AS a
             JOIN dbo.shifts AS s ON s.id = a.shift_id
             JOIN dbo.work_locations AS l ON l.id = a.work_location_id
-            WHERE a.employee_id = {employeeId} AND a.deleted = 0
-              AND a.work_date BETWEEN {from} AND {to}
-            """).OrderBy(a => a.WorkDate).ThenBy(a => a.StartTime).ThenBy(a => a.Id).ToListAsync(ct);
+            WHERE a.employee_id = {0} AND a.deleted = 0
+              AND a.work_date BETWEEN {1} AND {2}
+            """;
+
+        return await db.Database.SqlQueryRaw<PersonalShift>(sql, employeeId, from, to)
+            .OrderBy(a => a.WorkDate).ThenBy(a => a.StartTime).ThenBy(a => a.Id).ToListAsync(ct);
     }
 }
 
 public sealed record PersonalShift(long Id, DateOnly WorkDate, string ShiftName, TimeOnly StartTime,
-    TimeOnly EndTime, string LocationName, string? Address);
+    TimeOnly EndTime, string LocationName, string? Address, bool IsOnLeave);

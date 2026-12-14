@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'approved_leave_badge.dart';
 import 'attendance_api.dart';
 import 'attendance_format.dart';
 
@@ -134,7 +135,7 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
                       return const Padding(
                         padding: EdgeInsets.symmetric(vertical: 32),
                         child: Text(
-                          'Chưa có lượt chấm công trong tháng này.',
+                          'Chưa có lượt chấm công hoặc ca nghỉ phép trong tháng này.',
                           textAlign: TextAlign.center,
                         ),
                       );
@@ -188,16 +189,28 @@ class _HistoryCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(shift.name, style: theme.textTheme.titleMedium),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(shift.name, style: theme.textTheme.titleMedium),
+                if (shift.isOnLeave) const ApprovedLeaveBadge(),
+              ],
+            ),
             const SizedBox(height: 4),
             Text(
               '${shift.start.substring(0, 5)} – ${shift.end.substring(0, 5)}',
             ),
             Text(shift.location),
-            const Divider(height: 22),
-            Text(_punchLine('Vào', entry.checkIn)),
-            const SizedBox(height: 4),
-            Text(_punchLine('Ra', entry.checkOut)),
+            if (!shift.isOnLeave ||
+                entry.checkIn != null ||
+                entry.checkOut != null) ...[
+              const Divider(height: 22),
+              Text(_punchLine('Vào', entry.checkIn)),
+              const SizedBox(height: 4),
+              Text(_punchLine('Ra', entry.checkOut)),
+            ],
           ],
         ),
       ),

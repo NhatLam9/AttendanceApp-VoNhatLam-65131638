@@ -18,12 +18,13 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
         var scope = await AssignmentScope.ResolveAsync(db, User, ct);
         if (scope is null) return Forbid();
 
-        var rows = db.Database.SqlQuery<HistoryRow>($"""
+        const string sql = $$"""
             SELECT a.id AS Id, a.work_date AS WorkDate, e.employee_code AS EmployeeCode, e.full_name AS EmployeeName,
                    s.shift_name AS ShiftName, s.start_time AS StartTime, s.end_time AS EndTime,
                    l.location_name AS LocationName,
                    ci.check_time AS CheckInUtc, ci.status AS CheckInStatus, ci.late_minutes AS LateMinutes,
-                   co.check_time AS CheckOutUtc, co.status AS CheckOutStatus
+                   co.check_time AS CheckOutUtc, co.status AS CheckOutStatus,
+                   {{ApprovedLeaveCalendar.IsOnLeave}}
             FROM dbo.shift_assignments AS a
             JOIN dbo.employees AS e ON e.id = a.employee_id
             JOIN dbo.shifts AS s ON s.id = a.shift_id
@@ -42,15 +43,19 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
                   AND log.check_type = 'OUT' AND log.deleted = 0
                 ORDER BY log.check_time, log.id
             ) AS co
-            WHERE a.deleted = 0 AND a.work_date BETWEEN {query.From.GetValueOrDefault()} AND {query.To.GetValueOrDefault()}
-              AND ({scope.DepartmentId} = 0 OR e.department_id = {scope.DepartmentId})
-            """);
+            WHERE a.deleted = 0 AND a.work_date BETWEEN {0} AND {1}
+              AND ({2} = 0 OR e.department_id = {2})
+            """;
+        var rows = db.Database.SqlQueryRaw<HistoryRow>(
+            sql, query.From.GetValueOrDefault(), query.To.GetValueOrDefault(), scope.DepartmentId);
 
         if (!query.IncludeScheduled)
-            rows = rows.Where(row => row.CheckInUtc != null || row.CheckOutUtc != null);
+            rows = rows.Where(row => row.IsOnLeave || row.CheckInUtc != null || row.CheckOutUtc != null);
         if (query.Keyword?.Trim() is { Length: > 0 } keyword)
             rows = rows.Where(row => row.EmployeeCode.Contains(keyword) || row.EmployeeName.Contains(keyword));
-        if (query.CheckInStatus is { } status)
+        if (query.CheckInStatus == "OnLeave")
+            rows = rows.Where(row => row.IsOnLeave);
+        else if (query.CheckInStatus is { } status)
             rows = rows.Where(row => row.CheckInStatus == status);
 
         var history = await rows.OrderBy(row => row.WorkDate).ThenBy(row => row.StartTime)
@@ -60,7 +65,7 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
             row.Id, row.WorkDate, row.EmployeeCode, row.EmployeeName, row.ShiftName,
             row.StartTime, row.EndTime, row.LocationName,
             ToPunch(row.CheckInUtc, row.CheckInStatus, row.LateMinutes.GetValueOrDefault()),
-            ToPunch(row.CheckOutUtc, row.CheckOutStatus, 0))).ToList();
+            ToPunch(row.CheckOutUtc, row.CheckOutStatus, 0), row.IsOnLeave)).ToList();
     }
 
     private static AttendancePunch? ToPunch(DateTime? time, string? status, int lateMinutes) =>
@@ -70,7 +75,7 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
 
     private sealed record HistoryRow(long Id, DateOnly WorkDate, string EmployeeCode, string EmployeeName,
         string ShiftName, TimeOnly StartTime, TimeOnly EndTime, string LocationName, DateTime? CheckInUtc,
-        string? CheckInStatus, int? LateMinutes, DateTime? CheckOutUtc, string? CheckOutStatus);
+        string? CheckInStatus, int? LateMinutes, DateTime? CheckOutUtc, string? CheckOutStatus, bool IsOnLeave);
 }
 
 public sealed class AttendanceHistoryQuery : IValidatableObject
@@ -79,7 +84,7 @@ public sealed class AttendanceHistoryQuery : IValidatableObject
     [Required] public DateOnly? To { get; init; }
     public bool IncludeScheduled { get; init; }
     [StringLength(150)] public string? Keyword { get; init; }
-    [AllowedValues("OnTime", "Late", null)] public string? CheckInStatus { get; init; }
+    [AllowedValues("OnTime", "Late", "OnLeave", null)] public string? CheckInStatus { get; init; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
@@ -90,4 +95,4 @@ public sealed class AttendanceHistoryQuery : IValidatableObject
 
 public sealed record AdminAttendanceShift(long Id, DateOnly WorkDate, string EmployeeCode, string EmployeeName,
     string ShiftName, TimeOnly StartTime, TimeOnly EndTime, string LocationName,
-    AttendancePunch? CheckIn, AttendancePunch? CheckOut);
+    AttendancePunch? CheckIn, AttendancePunch? CheckOut, bool IsOnLeave);
