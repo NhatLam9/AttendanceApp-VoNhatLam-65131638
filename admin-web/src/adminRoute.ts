@@ -13,6 +13,7 @@ export type AdminRoute =
   | { section: 'attendance-history' }
   | { section: 'leave-requests' }
   | { section: 'explanations' }
+  | { section: 'audit-logs' }
   | { section: 'employees'; filters?: EmployeeDetailFilters }
   | { section: 'assignments'; filters?: AssignmentDetailFilters }
   | CatalogRoute
@@ -37,6 +38,7 @@ export function readAdminRoute(hash = window.location.hash): AdminRoute {
     case 'leave-requests':
       return { section }
     case 'explanations':
+    case 'audit-logs':
       return { section }
     case 'employees':
       return { section, filters: { departmentId: readId(params, 'departmentId'), positionId: readId(params, 'positionId') } }

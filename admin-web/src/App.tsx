@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, ConfigProvider, Descriptions, Form, Input, Tag, Typography } from 'antd'
+import AuditLogsPage from './AuditLogsPage'
 import {
   CalendarOutlined,
   FileTextOutlined,
@@ -323,6 +324,15 @@ export default function App() {
               >
                 Đơn giải trình
               </Button>
+              {canManage && <Button
+                {...navBtn(section === 'audit-logs')}
+                icon={<HistoryOutlined />}
+                aria-current={section === 'audit-logs' ? 'page' : undefined}
+                disabled={busy}
+                onClick={() => navigate({ section: 'audit-logs' })}
+              >
+                Nhật ký
+              </Button>}
             </nav>
           )}
           {session && (
@@ -348,6 +358,8 @@ export default function App() {
                 : section === 'leave-requests' || section === 'explanations'
                 ? <LeaveRequestsPage key={section} accessToken={session.tokens.accessToken}
                     kind={section === 'explanations' ? 'explanation' : 'leave'} />
+                : section === 'audit-logs'
+                ? <AuditLogsPage accessToken={session.tokens.accessToken} />
                 : section === 'employees'
                 ? <EmployeesPage key={pageKey} accessToken={session.tokens.accessToken} currentEmployeeId={session.profile.employeeId}
                     initialFilters={current.filters}
