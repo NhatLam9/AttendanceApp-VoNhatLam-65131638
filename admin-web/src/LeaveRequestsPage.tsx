@@ -2,11 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Descriptions, Form, Input, Modal, Select, Space, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { ApiError } from './api'
-import { leaveError, leaveStatuses, listLeaveRequests, reviewLeaveRequest } from './leaveRequests'
-import type { LeaveQuery, LeaveRequest } from './leaveRequests'
+import { reviewError, requestStatuses, listReviewRequests, reviewRequest } from './leaveRequests'
+import ExplanationEvidence from './ExplanationEvidence'
+import type { LeaveRequest, ReviewKind, ReviewQuery, ReviewRequest } from './leaveRequests'
 
 const formatDate = (value: string) => value.split('-').reverse().join('/')
 const formatDays = new Intl.NumberFormat('vi-VN')
+const clock = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const vietnamTime = (value: string | null) => value ? clock.format(new Date(value)) : 'Chưa ghi nhận'
 
 function period(row: LeaveRequest) {
   const start = formatDate(row.fromDate)
@@ -14,16 +17,18 @@ function period(row: LeaveRequest) {
 }
 
 function statusTag(status: LeaveRequest['status']) {
-  const { color, label } = leaveStatuses[status]
+  const { color, label } = requestStatuses[status]
   return <Tag color={color}>{label}</Tag>
 }
 
-export default function LeaveRequestsPage({ accessToken }: { accessToken: string }) {
-  const [query, setQuery] = useState<LeaveQuery>({ page: 1, pageSize: 20, status: 'Pending' })
+export default function LeaveRequestsPage({ accessToken, kind }: { accessToken: string; kind: ReviewKind }) {
+  const title = kind === 'leave' ? 'Đơn nghỉ phép' : 'Đơn giải trình'
+  const noun = kind === 'leave' ? 'đơn nghỉ phép' : 'đơn giải trình'
+  const [query, setQuery] = useState<ReviewQuery>({ page: 1, pageSize: 20, status: 'Pending' })
   const [result, setResult] = useState<{
-    query: LeaveQuery; accessToken: string; rows: LeaveRequest[]; total: number; error?: string
+    query: ReviewQuery; accessToken: string; rows: ReviewRequest[]; total: number; error?: string
   }>()
-  const [selected, setSelected] = useState<LeaveRequest>()
+  const [selected, setSelected] = useState<ReviewRequest>()
   const [rejecting, setRejecting] = useState(false)
   const [processing, setProcessing] = useState(false)
   const [dialogError, setDialogError] = useState('')
@@ -35,7 +40,7 @@ export default function LeaveRequestsPage({ accessToken }: { accessToken: string
 
   useEffect(() => {
     const controller = new AbortController()
-    listLeaveRequests(accessToken, query, controller.signal)
+    listReviewRequests(kind, accessToken, query, controller.signal)
       .then((page) => {
         if (controller.signal.aborted) return
         const lastPage = Math.max(1, Math.ceil(page.total / query.pageSize))
@@ -47,17 +52,17 @@ export default function LeaveRequestsPage({ accessToken }: { accessToken: string
       })
       .catch(async (failure: unknown) => {
         if (controller.signal.aborted) return
-        const error = await leaveError(failure, 'Không tải được danh sách đơn nghỉ phép.')
+        const error = await reviewError(failure, `Không tải được danh sách ${noun}.`)
         if (!controller.signal.aborted) setResult({ query, accessToken, rows: [], total: 0, error })
       })
     return () => controller.abort()
-  }, [accessToken, query])
+  }, [accessToken, kind, noun, query])
 
   function reload() {
     setQuery((previous) => ({ ...previous }))
   }
 
-  function open(row: LeaveRequest) {
+  function open(row: ReviewRequest) {
     setDialogError('')
     setRejecting(false)
     setSelected(row)
@@ -70,12 +75,12 @@ export default function LeaveRequestsPage({ accessToken }: { accessToken: string
     setDialogError('')
     setNotice('')
     try {
-      await reviewLeaveRequest(accessToken, selected.id, reason)
+      await reviewRequest(kind, accessToken, selected.id, reason)
       setNotice(reason === undefined ? `Đã duyệt đơn ${selected.requestCode}.` : `Đã từ chối đơn ${selected.requestCode}.`)
       setSelected(undefined)
       reload()
     } catch (failure: unknown) {
-      setDialogError(await leaveError(failure, 'Chưa xác nhận được kết quả. Hãy tải lại danh sách để kiểm tra.'))
+      setDialogError(await reviewError(failure, 'Chưa xác nhận được kết quả. Hãy tải lại danh sách để kiểm tra.'))
       if (failure instanceof ApiError && (failure.status === 409 || failure.status === 404)) reload()
     } finally {
       inFlight.current = false
@@ -83,12 +88,14 @@ export default function LeaveRequestsPage({ accessToken }: { accessToken: string
     }
   }
 
-  const columns: TableColumnsType<LeaveRequest> = [
+  const columns: TableColumnsType<ReviewRequest> = [
     { title: 'Mã đơn', dataIndex: 'requestCode' },
     { title: 'Nhân viên', key: 'employee', render: (_, row) => `${row.employeeCode} · ${row.employeeName}` },
     { title: 'Phòng ban', dataIndex: 'departmentName', render: (name) => name ?? '—' },
-    { title: 'Thời gian nghỉ', key: 'period', render: (_, row) => period(row) },
-    { title: 'Số ngày', dataIndex: 'leaveDays', render: (days) => formatDays.format(days) },
+    { title: kind === 'leave' ? 'Thời gian nghỉ' : 'Ngày làm', key: 'period',
+      render: (_, row) => 'workDate' in row ? formatDate(row.workDate) : period(row) },
+    { title: kind === 'leave' ? 'Số ngày' : 'Giờ đề nghị', key: 'amount',
+      render: (_, row) => 'checkType' in row ? `${row.checkType} ${vietnamTime(row.requestedUtc)}` : formatDays.format(row.leaveDays) },
     { title: 'Trạng thái', dataIndex: 'status', render: statusTag },
     { title: 'Thao tác', key: 'action', render: (_, row) => <Button onClick={() => open(row)}>
       {row.status === 'Pending' ? 'Xem và xử lý' : 'Xem chi tiết'}
@@ -96,15 +103,15 @@ export default function LeaveRequestsPage({ accessToken }: { accessToken: string
   ]
 
   return <div className="attendance-page">
-    <Typography.Title id="screen-title" level={2}>Đơn nghỉ phép</Typography.Title>
+    <Typography.Title id="screen-title" level={2}>{title}</Typography.Title>
     <Card>
       <Space wrap>
-        <Input.Search aria-label="Tìm đơn nghỉ phép" placeholder="Mã đơn, mã hoặc tên nhân viên" maxLength={150}
+        <Input.Search aria-label={`Tìm ${noun}`} placeholder="Mã đơn, mã hoặc tên nhân viên" maxLength={150}
           allowClear onSearch={(keyword) => setQuery((previous) => ({ ...previous, keyword: keyword.trim(), page: 1 }))} />
         <Select aria-label="Lọc trạng thái đơn" style={{ minWidth: 150 }} value={query.status ?? 'all'}
           options={[
             { value: 'all', label: 'Tất cả trạng thái' },
-            ...Object.entries(leaveStatuses).map(([value, { label }]) => ({ value, label })),
+            ...Object.entries(requestStatuses).map(([value, { label }]) => ({ value, label })),
           ]}
           onChange={(status: LeaveRequest['status'] | 'all') =>
             setQuery((previous) => ({ ...previous, status: status === 'all' ? undefined : status, page: 1 }))} />
@@ -114,10 +121,10 @@ export default function LeaveRequestsPage({ accessToken }: { accessToken: string
     {notice && <Alert type="success" showIcon title={notice} role="status" closable onClose={() => setNotice('')} />}
     {current?.error ? <Alert type="error" showIcon title={current.error} role="alert" />
       : <Table rowKey="id" columns={columns} dataSource={current?.rows ?? []} loading={!current} scroll={{ x: 940 }}
-          locale={{ emptyText: 'Chưa có đơn nghỉ phép theo bộ lọc.' }}
+          locale={{ emptyText: `Chưa có ${noun} theo bộ lọc.` }}
           pagination={{ current: query.page, pageSize: query.pageSize, total: current?.total ?? 0,
             onChange: (page, pageSize) => setQuery((previous) => ({ ...previous, page, pageSize })) }} />}
-    <Modal open={Boolean(selected)} title={rejecting ? 'Từ chối đơn nghỉ phép' : 'Chi tiết đơn nghỉ phép'}
+    <Modal open={Boolean(selected)} title={rejecting ? `Từ chối ${noun}` : `Chi tiết ${noun}`}
       destroyOnHidden closable={!processing} mask={{ closable: !processing }} keyboard={!processing}
       onCancel={() => { if (!inFlight.current) setSelected(undefined) }}
       footer={selected?.status === 'Pending'
@@ -128,16 +135,26 @@ export default function LeaveRequestsPage({ accessToken }: { accessToken: string
             </Space>
           : <Space>
               <Button danger disabled={processing} onClick={() => { setDialogError(''); setRejecting(true) }}>Từ chối</Button>
-              <Button type="primary" loading={processing} onClick={() => { void submit() }}>Duyệt đơn</Button>
+              <Button type="primary" loading={processing} onClick={() => { void submit() }}>{kind === 'explanation' ? 'Duyệt và bù công' : 'Duyệt đơn'}</Button>
             </Space>
         : <Button onClick={() => setSelected(undefined)}>Đóng</Button>}
     >
       {selected && <Descriptions column={1} items={[
         { key: 'code', label: 'Mã đơn', children: selected.requestCode },
         { key: 'employee', label: 'Nhân viên', children: `${selected.employeeCode} · ${selected.employeeName}` },
-        { key: 'period', label: 'Thời gian nghỉ', children: period(selected) },
-        { key: 'days', label: 'Số ngày nghỉ', children: formatDays.format(selected.leaveDays) },
-        { key: 'reason', label: 'Lý do xin nghỉ', children: selected.reason },
+        ...('workDate' in selected ? [
+          { key: 'period', label: 'Ngày làm', children: formatDate(selected.workDate) },
+          { key: 'shift', label: 'Ca làm việc', children: selected.startTime && selected.endTime
+            ? `${selected.shiftName ?? ''} · ${selected.startTime.slice(0, 5)}–${selected.endTime.slice(0, 5)}` : '—' },
+          { key: 'evidence', label: 'Ảnh minh chứng', children: <ExplanationEvidence key={selected.id} id={selected.id} accessToken={accessToken} /> },
+          { key: 'request', label: 'Giờ đề nghị', children: `${selected.checkType} ${vietnamTime(selected.requestedUtc)}` },
+          { key: 'punches', label: 'Giờ đã ghi nhận', children:
+            `IN: ${vietnamTime(selected.checkInUtc)} · OUT: ${vietnamTime(selected.checkOutUtc)}` },
+        ] : [
+          { key: 'period', label: 'Thời gian nghỉ', children: period(selected) },
+          { key: 'days', label: 'Số ngày nghỉ', children: formatDays.format(selected.leaveDays) },
+        ]),
+        { key: 'reason', label: kind === 'leave' ? 'Lý do xin nghỉ' : 'Lý do giải trình', children: selected.reason },
         { key: 'status', label: 'Trạng thái', children: statusTag(selected.status) },
         ...(selected.reviewerName ? [{ key: 'reviewer', label: 'Người xử lý', children: selected.reviewerName }] : []),
         ...(selected.rejectReason ? [{ key: 'rejectReason', label: 'Lý do từ chối', children: selected.rejectReason }] : []),

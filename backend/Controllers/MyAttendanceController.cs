@@ -175,4 +175,4 @@ public sealed record AttendanceShiftStatus(long Id, string ShiftName, TimeOnly S
     string LocationName, string? Address, decimal LocationLatitude, decimal LocationLongitude,
     int LocationRadiusMeters, AttendancePunch? CheckIn, AttendancePunch? CheckOut, bool CheckInOpen);
 
-public sealed record AttendancePunch(string Status, DateTimeOffset CheckTime, int LateMinutes);
+public sealed record AttendancePunch(string Status, DateTimeOffset CheckTime, int LateMinutes, bool IsAdjusted = false);

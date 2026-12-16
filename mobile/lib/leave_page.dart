@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'attendance_api.dart';
+import 'attendance_format.dart';
 
 String _dateLabel(String date) => date.split('-').reversed.join('/');
 String _isoDate(DateTime date) => date.toIso8601String().split('T').first;
@@ -353,13 +354,7 @@ class _LeaveCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final status = switch (request.status) {
-      'Pending' => 'Chờ duyệt',
-      'Approved' => 'Đã duyệt',
-      'Rejected' => 'Từ chối',
-      'Cancelled' => 'Đã hủy',
-      _ => request.status,
-    };
+    final status = requestStatusLabel(request.status);
     final days = request.days;
     final formattedDays = days == days.round()
         ? days.round().toString()

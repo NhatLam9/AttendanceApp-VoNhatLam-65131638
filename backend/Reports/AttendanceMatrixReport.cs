@@ -201,8 +201,9 @@ internal sealed class AttendanceMatrixReport
         container.Border(0.5f).BorderColor(BorderColor).Background(fill ?? Colors.White).Padding(4);
 
     private static string Date(DateOnly date) => date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
-    private static string Punch(AttendancePunch? punch) =>
-        punch?.CheckTime.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm", CultureInfo.InvariantCulture) ?? "—";
+    private static string Punch(AttendancePunch? punch) => punch is null ? "—" :
+        punch.CheckTime.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm", CultureInfo.InvariantCulture)
+            + (punch.IsAdjusted ? " (Bù)" : "");
 
     private sealed record Employee(int Number, string Code, string Name, Dictionary<DateOnly, AdminAttendanceShift[]> ShiftsByDay)
     {

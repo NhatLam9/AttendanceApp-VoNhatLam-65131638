@@ -88,6 +88,7 @@ internal static class AttendanceReport
         if (row.CheckIn is { } checkIn)
             status.Add(checkIn.Status == "Late" ? $"Đi trễ {checkIn.LateMinutes} phút" : "Đúng giờ");
         if (row.CheckOut?.Status == "EarlyLeave") status.Add("Về sớm");
+        if (row.CheckIn?.IsAdjusted == true || row.CheckOut?.IsAdjusted == true) status.Add("Bù công");
         if (status.Count == 0)
             status.Add(row.CheckOut is null ? "Chưa chấm công" : "Chưa ghi nhận vào");
 

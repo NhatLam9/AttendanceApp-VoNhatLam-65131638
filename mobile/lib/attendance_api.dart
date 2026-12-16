@@ -67,18 +67,25 @@ class WorkShift {
 enum PunchType { checkIn, checkOut }
 
 class AttendancePunch {
-  const AttendancePunch(this.status, this.checkTime, this.lateMinutes);
+  const AttendancePunch(
+    this.status,
+    this.checkTime,
+    this.lateMinutes, {
+    this.isAdjusted = false,
+  });
 
   factory AttendancePunch.fromJson(Map<String, dynamic> json) =>
       AttendancePunch(
         json['status'] as String,
         DateTime.parse(json['checkTime'] as String),
         json['lateMinutes'] as int,
+        isAdjusted: json['isAdjusted'] == true,
       );
 
   final String status;
   final DateTime checkTime;
   final int lateMinutes;
+  final bool isAdjusted;
 
   static AttendancePunch? read(Object? value) => value == null
       ? null
@@ -87,10 +94,12 @@ class AttendancePunch {
 
 class AttendanceHistoryShift {
   AttendanceHistoryShift.fromJson(Map<String, dynamic> json)
-    : shift = WorkShift.fromJson(json),
+    : id = json['id'] as int?,
+      shift = WorkShift.fromJson(json),
       checkIn = AttendancePunch.read(json['checkIn']),
       checkOut = AttendancePunch.read(json['checkOut']);
 
+  final int? id;
   final WorkShift shift;
   final AttendancePunch? checkIn;
   final AttendancePunch? checkOut;
@@ -158,6 +167,32 @@ class LeaveRequest {
   final String status;
   final String? rejectReason;
 }
+
+class ExplanationRequest {
+  ExplanationRequest.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      code = json['requestCode'] as String,
+      workDate = json['workDate'] as String,
+      shiftName = json['shiftName'] as String?,
+      checkType = json['checkType'] as String,
+      requested = DateTime.parse(json['requestedUtc'] as String),
+      reason = json['reason'] as String,
+      status = json['status'] as String,
+      rejectReason = json['rejectReason'] as String?;
+
+  final int id;
+  final String code;
+  final String workDate;
+  final String? shiftName;
+  final String checkType;
+  final DateTime requested;
+  final String reason;
+  final String status;
+  final String? rejectReason;
+}
+
+typedef ExplanationPageData = ({List<ExplanationRequest> items, int total});
+const _explanationPath = '/api/me/explanations';
 
 const _leavePath = '/api/requests/leave';
 
@@ -238,6 +273,7 @@ class AttendanceApi {
       return response;
     }
     if ((path.startsWith('/api/me/attendance') ||
+            path == _explanationPath ||
             path == _leavePath ||
             path.startsWith('$_leavePath/')) &&
         const {400, 404, 409, 422}.contains(response.statusCode)) {
@@ -352,19 +388,69 @@ class AttendanceApi {
   Future<List<AttendanceHistoryShift>> attendanceHistory(
     String access,
     int year,
-    int month,
-  ) async => _decode(
+    int month, {
+    bool includeMissing = false,
+  }) async => _decode(
     await _request(
       'GET',
       '/api/me/attendance/history',
       access: access,
-      query: {'year': '$year', 'month': '$month'},
+      query: {
+        'year': '$year',
+        'month': '$month',
+        if (includeMissing) 'includeMissing': 'true',
+      },
     ),
     (json) => (json as List<dynamic>)
         .map(
           (row) => AttendanceHistoryShift.fromJson(row as Map<String, dynamic>),
         )
         .toList(),
+  );
+
+  Future<ExplanationPageData> explanations(String access, int page) async =>
+      _decode(
+        await _request(
+          'GET',
+          _explanationPath,
+          access: access,
+          query: {'page': '$page'},
+        ),
+        (json) {
+          final data = json as Map<String, dynamic>;
+          return (
+            items: (data['items'] as List<dynamic>)
+                .map(
+                  (item) =>
+                      ExplanationRequest.fromJson(item as Map<String, dynamic>),
+                )
+                .toList(),
+            total: data['total'] as int,
+          );
+        },
+      );
+
+  Future<ExplanationRequest> submitExplanation(
+    String access,
+    int assignmentId,
+    String checkType,
+    String requestedTime,
+    String reason,
+    String evidenceBase64,
+  ) async => _decode(
+    await _request(
+      'POST',
+      _explanationPath,
+      access: access,
+      body: {
+        'assignmentId': assignmentId,
+        'checkType': checkType,
+        'requestedTime': requestedTime,
+        'reason': reason,
+        'evidenceBase64': evidenceBase64,
+      },
+    ),
+    (json) => ExplanationRequest.fromJson(json as Map<String, dynamic>),
   );
 
   Future<AttendancePunch> punch(
@@ -497,8 +583,38 @@ class AttendanceSession {
 
   Future<AttendanceToday> attendanceToday() => _authorized(api.attendanceToday);
 
-  Future<List<AttendanceHistoryShift>> attendanceHistory(int year, int month) =>
-      _authorized((access) => api.attendanceHistory(access, year, month));
+  Future<List<AttendanceHistoryShift>> attendanceHistory(
+    int year,
+    int month, {
+    bool includeMissing = false,
+  }) => _authorized(
+    (access) => api.attendanceHistory(
+      access,
+      year,
+      month,
+      includeMissing: includeMissing,
+    ),
+  );
+
+  Future<ExplanationPageData> explanations(int page) =>
+      _authorized((access) => api.explanations(access, page));
+
+  Future<ExplanationRequest> submitExplanation(
+    int assignmentId,
+    String checkType,
+    String requestedTime,
+    String reason,
+    String evidenceBase64,
+  ) => _authorized(
+    (access) => api.submitExplanation(
+      access,
+      assignmentId,
+      checkType,
+      requestedTime,
+      reason,
+      evidenceBase64,
+    ),
+  );
 
   Future<AttendancePunch> punch(
     int assignmentId,

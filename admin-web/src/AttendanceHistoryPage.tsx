@@ -37,7 +37,10 @@ function checkInAppearance(row: AttendanceShift) {
 function punchLabel(punch: AttendanceShift['checkIn']) {
   if (!punch) return 'Chưa ghi nhận'
   const time = punchTime.format(new Date(punch.checkTime))
-  return punch.status === 'EarlyLeave' ? `${time} · Về sớm` : time
+  const details = [time]
+  if (punch.status === 'EarlyLeave') details.push('Về sớm')
+  if (punch.isAdjusted) details.push('Bù công')
+  return details.join(' · ')
 }
 
 const columns: TableColumnsType<AttendanceShift> = [

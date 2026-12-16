@@ -3,6 +3,7 @@ import { Alert, Button, Card, ConfigProvider, Descriptions, Form, Input, Tag, Ty
 import {
   CalendarOutlined,
   FileTextOutlined,
+  FileSearchOutlined,
   FolderOutlined,
   HistoryOutlined,
   LogoutOutlined,
@@ -313,6 +314,15 @@ export default function App() {
               >
                 Đơn nghỉ phép
               </Button>
+              <Button
+                {...navBtn(section === 'explanations')}
+                icon={<FileSearchOutlined />}
+                aria-current={section === 'explanations' ? 'page' : undefined}
+                disabled={busy}
+                onClick={() => navigate({ section: 'explanations' })}
+              >
+                Đơn giải trình
+              </Button>
             </nav>
           )}
           {session && (
@@ -335,8 +345,9 @@ export default function App() {
                 ? <ShiftAssignmentsPage key={pageKey} accessToken={session.tokens.accessToken} initialFilters={current.filters} />
                 : section === 'attendance-history'
                 ? <AttendanceHistoryPage accessToken={session.tokens.accessToken} />
-                : section === 'leave-requests'
-                ? <LeaveRequestsPage accessToken={session.tokens.accessToken} />
+                : section === 'leave-requests' || section === 'explanations'
+                ? <LeaveRequestsPage key={section} accessToken={session.tokens.accessToken}
+                    kind={section === 'explanations' ? 'explanation' : 'leave'} />
                 : section === 'employees'
                 ? <EmployeesPage key={pageKey} accessToken={session.tokens.accessToken} currentEmployeeId={session.profile.employeeId}
                     initialFilters={current.filters}

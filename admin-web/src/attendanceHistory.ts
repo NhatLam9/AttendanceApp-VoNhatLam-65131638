@@ -14,6 +14,7 @@ type AttendancePunch = {
   checkTime: string
   status: CheckInStatus | 'EarlyLeave'
   lateMinutes: number
+  isAdjusted?: boolean
 }
 
 export type AttendanceShift = {

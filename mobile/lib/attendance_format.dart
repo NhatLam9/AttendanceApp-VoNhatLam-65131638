@@ -13,3 +13,11 @@ String attendanceStatusLabel(AttendancePunch punch) => switch (punch.status) {
   'OnTime' => 'Đúng giờ',
   _ => 'Đã ghi nhận',
 };
+
+String requestStatusLabel(String status) => switch (status) {
+  'Pending' => 'Chờ duyệt',
+  'Approved' => 'Đã duyệt',
+  'Rejected' => 'Từ chối',
+  'Cancelled' => 'Đã hủy',
+  _ => status,
+};

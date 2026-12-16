@@ -44,6 +44,7 @@ dependencies:
   flutter_map: ^8.4.0
   latlong2: ^0.9.1
   share_plus: ^13.3.1
+  image_picker: ^1.2.4
 
 dev_dependencies:
   flutter_test:

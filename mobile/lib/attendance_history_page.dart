@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'approved_leave_badge.dart';
 import 'attendance_api.dart';
 import 'attendance_format.dart';
+import 'explanation_page.dart';
 
 DateTime _currentMonth() {
   final now = DateTime.now().toUtc().add(const Duration(hours: 7));
@@ -22,6 +23,7 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
   DateTime _month = _currentMonth();
   List<AttendanceHistoryShift> _history = [];
   bool _loading = false;
+  bool _includeMissing = false;
   String? _error;
 
   @override
@@ -42,6 +44,7 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
       final history = await widget.session.attendanceHistory(
         _month.year,
         _month.month,
+        includeMissing: _includeMissing,
       );
       if (mounted) setState(() => _history = history);
     } on ApiFailure catch (error) {
@@ -62,6 +65,25 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
     _load();
   }
 
+  Future<void> _explanations([AttendanceHistoryShift? entry]) async {
+    final expired = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => ExplanationPage(session: widget.session, entry: entry),
+      ),
+    );
+    if (mounted && expired == true) Navigator.of(context).pop(true);
+  }
+
+  bool _canExplain(AttendanceHistoryShift entry) {
+    final shift = entry.shift;
+    final end = DateTime.tryParse('${shift.date}T${shift.end}+07:00');
+    return entry.id != null &&
+        !shift.isOnLeave &&
+        (entry.checkIn == null || entry.checkOut == null) &&
+        end != null &&
+        !end.isAfter(DateTime.now());
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -69,6 +91,11 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
       appBar: AppBar(
         title: const Text('Lịch sử chấm công'),
         actions: [
+          IconButton(
+            onPressed: () => _explanations(),
+            tooltip: 'Đơn giải trình',
+            icon: const Icon(Icons.assignment_outlined),
+          ),
           IconButton(
             onPressed: _loading ? null : _load,
             tooltip: 'Tải lại lịch sử',
@@ -106,6 +133,16 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
                   ),
                 ],
               ),
+            ),
+            FilterChip(
+              label: const Text('Hiện ca chưa chấm công'),
+              selected: _includeMissing,
+              onSelected: _loading
+                  ? null
+                  : (value) {
+                      _includeMissing = value;
+                      _load();
+                    },
             ),
             if (_loading) const LinearProgressIndicator(),
             Expanded(
@@ -155,7 +192,12 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
                               style: theme.textTheme.titleSmall,
                             ),
                           ),
-                        _HistoryCard(entry: entry),
+                        _HistoryCard(
+                          entry: entry,
+                          onExplain: _canExplain(entry)
+                              ? () => _explanations(entry)
+                              : null,
+                        ),
                       ],
                     );
                   },
@@ -170,13 +212,14 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
 }
 
 class _HistoryCard extends StatelessWidget {
-  const _HistoryCard({required this.entry});
+  const _HistoryCard({required this.entry, this.onExplain});
 
   final AttendanceHistoryShift entry;
+  final VoidCallback? onExplain;
 
   String _punchLine(String label, AttendancePunch? punch) => punch == null
       ? '$label · Chưa ghi nhận'
-      : '$label ${formatVietnamTime(punch.checkTime)} · ${attendanceStatusLabel(punch)}';
+      : '$label ${formatVietnamTime(punch.checkTime)} · ${attendanceStatusLabel(punch)}${punch.isAdjusted ? ' · Bù công' : ''}';
 
   @override
   Widget build(BuildContext context) {
@@ -211,6 +254,11 @@ class _HistoryCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(_punchLine('Ra', entry.checkOut)),
             ],
+            if (onExplain != null)
+              TextButton(
+                onPressed: onExplain,
+                child: const Text('Giải trình ca này'),
+              ),
           ],
         ),
       ),

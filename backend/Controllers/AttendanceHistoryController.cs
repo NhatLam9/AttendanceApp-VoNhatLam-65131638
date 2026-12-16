@@ -74,20 +74,22 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
                    l.location_name AS LocationName,
                    ci.check_time AS CheckInUtc, ci.status AS CheckInStatus, ci.late_minutes AS LateMinutes,
                    co.check_time AS CheckOutUtc, co.status AS CheckOutStatus,
+                   CAST(CASE WHEN ci.method = 'EXPLAIN' THEN 1 ELSE 0 END AS bit) AS CheckInAdjusted,
+                   CAST(CASE WHEN co.method = 'EXPLAIN' THEN 1 ELSE 0 END AS bit) AS CheckOutAdjusted,
                    {{ApprovedLeaveCalendar.IsOnLeave}}
             FROM dbo.shift_assignments AS a
             JOIN dbo.employees AS e ON e.id = a.employee_id
             JOIN dbo.shifts AS s ON s.id = a.shift_id
             JOIN dbo.work_locations AS l ON l.id = a.work_location_id
             OUTER APPLY (
-                SELECT TOP (1) log.check_time, log.status, log.late_minutes
+                SELECT TOP (1) log.check_time, log.status, log.late_minutes, log.method
                 FROM dbo.attendance_logs AS log
                 WHERE log.shift_assignment_id = a.id AND log.employee_id = a.employee_id
                   AND log.check_type = 'IN' AND log.deleted = 0
                 ORDER BY log.check_time, log.id
             ) AS ci
             OUTER APPLY (
-                SELECT TOP (1) log.check_time, log.status
+                SELECT TOP (1) log.check_time, log.status, log.method
                 FROM dbo.attendance_logs AS log
                 WHERE log.shift_assignment_id = a.id AND log.employee_id = a.employee_id
                   AND log.check_type = 'OUT' AND log.deleted = 0
@@ -114,18 +116,18 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
         return history.Select(row => new AdminAttendanceShift(
             row.Id, row.WorkDate, row.EmployeeCode, row.EmployeeName, row.ShiftName,
             row.StartTime, row.EndTime, row.LocationName,
-            ToPunch(row.CheckInUtc, row.CheckInStatus, row.LateMinutes.GetValueOrDefault()),
-            ToPunch(row.CheckOutUtc, row.CheckOutStatus, 0), row.IsOnLeave, row.EmployeeId)).ToList();
+            ToPunch(row.CheckInUtc, row.CheckInStatus, row.LateMinutes.GetValueOrDefault(), row.CheckInAdjusted),
+            ToPunch(row.CheckOutUtc, row.CheckOutStatus, 0, row.CheckOutAdjusted), row.IsOnLeave, row.EmployeeId)).ToList();
     }
 
-    private static AttendancePunch? ToPunch(DateTime? time, string? status, int lateMinutes) =>
+    private static AttendancePunch? ToPunch(DateTime? time, string? status, int lateMinutes, bool adjusted) =>
         time is DateTime utc && status is not null
-            ? new AttendancePunch(status, new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)), lateMinutes)
+            ? new AttendancePunch(status, new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)), lateMinutes, adjusted)
             : null;
 
     private sealed record HistoryRow(long Id, DateOnly WorkDate, string EmployeeCode, string EmployeeName,
         string ShiftName, TimeOnly StartTime, TimeOnly EndTime, string LocationName, DateTime? CheckInUtc,
-        string? CheckInStatus, int? LateMinutes, DateTime? CheckOutUtc, string? CheckOutStatus, bool IsOnLeave, long EmployeeId);
+        string? CheckInStatus, int? LateMinutes, DateTime? CheckOutUtc, string? CheckOutStatus, bool IsOnLeave, long EmployeeId, bool CheckInAdjusted, bool CheckOutAdjusted);
 }
 
 public sealed class AttendanceHistoryQuery : IValidatableObject
