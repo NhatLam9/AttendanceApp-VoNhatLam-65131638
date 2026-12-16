@@ -8,8 +8,7 @@ internal sealed class LeavePushWorker(IServiceScopeFactory scopes, FirebaseMessa
     ILogger<LeavePushWorker> logger) : BackgroundService
 {
     private const int MaxAttempts = 4;
-    private const string PushTitle = "Đơn nghỉ phép đã được xử lý";
-    private const string PushBody = "Mở ứng dụng Chấm công để xem kết quả.";
+    private const string PushTitle = "Đã xử lí";
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -34,19 +33,23 @@ internal sealed class LeavePushWorker(IServiceScopeFactory scopes, FirebaseMessa
         var lease = Guid.NewGuid();
         var claimed = await db.Database.SqlQuery<PendingPush>($"""
             ;WITH candidate AS (
-                SELECT TOP (1) id, employee_id, push_attempts, push_next_attempt, push_lease_id
+                SELECT TOP (1) id, employee_id, ref_type, push_attempts, push_next_attempt, push_lease_id
                 FROM dbo.notifications WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
-                WHERE deleted = 0 AND ref_type = 'leave-review' AND push_completed_date IS NULL
+                WHERE deleted = 0 AND ref_type IN ('leave-review', 'explanation-review') AND push_completed_date IS NULL
                   AND COALESCE(push_next_attempt, created_date) <= SYSUTCDATETIME()
                   AND created_date >= DATEADD(DAY, -1, SYSUTCDATETIME())
                 ORDER BY id
             )
             UPDATE candidate SET push_lease_id = {lease},
                 push_attempts = push_attempts + 1, push_next_attempt = DATEADD(MINUTE, 5, SYSUTCDATETIME())
-            OUTPUT INSERTED.id AS Id, INSERTED.employee_id AS EmployeeId, INSERTED.push_attempts AS Attempts
+            OUTPUT INSERTED.id AS Id, INSERTED.employee_id AS EmployeeId, INSERTED.ref_type AS RefType,
+                   INSERTED.push_attempts AS Attempts
             """).ToListAsync(ct);
         var item = claimed.SingleOrDefault();
         if (item is null) return false;
+        var pushBody = item.RefType == "explanation-review"
+            ? "Đơn giải trình đã được xử lý. Mở ứng dụng để xem kết quả."
+            : "Đơn nghỉ phép đã được xử lý. Mở ứng dụng để xem kết quả.";
 
         var devices = await db.Database.SqlQuery<Device>($"""
             SELECT d.id AS Id, d.fcm_token AS Fid, d.updated_date AS UpdatedDate
@@ -59,7 +62,10 @@ internal sealed class LeavePushWorker(IServiceScopeFactory scopes, FirebaseMessa
               AND e.deleted = 0 AND e.is_locked = 0 AND r.deleted = 0 AND r.role_code = 'EMPLOYEE'
             """).ToListAsync(ct);
 
-        var retry = false;
+        // A processed queue entry is not proof of delivery. Retry if no active device is registered.
+        var retry = devices.Count == 0;
+        if (retry)
+            logger.LogWarning("Thông báo {NotificationId} chưa có thiết bị đăng ký đang hoạt động.", item.Id);
         using var sendTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         sendTimeout.CancelAfter(TimeSpan.FromSeconds(40));
         foreach (var device in devices)
@@ -69,11 +75,12 @@ internal sealed class LeavePushWorker(IServiceScopeFactory scopes, FirebaseMessa
                 await messaging.SendAsync(new Message
                 {
                     Fid = device.Fid,
-                    Notification = new Notification { Title = PushTitle, Body = PushBody },
-                    Data = new Dictionary<string, string> { ["type"] = "leave-review" },
+                    Notification = new Notification { Title = PushTitle, Body = pushBody },
+                    Data = new Dictionary<string, string> { ["type"] = item.RefType },
                     Android = new AndroidConfig { Notification = new AndroidNotification { Tag = $"leave-{item.Id}" } },
                     Apns = new ApnsConfig { Headers = new Dictionary<string, string> { ["apns-collapse-id"] = $"leave-{item.Id}" } }
                 }, sendTimeout.Token);
+                logger.LogInformation("FCM đã tiếp nhận gửi thông báo {NotificationId}.", item.Id);
             }
             catch (FirebaseMessagingException error) when (error.MessagingErrorCode == MessagingErrorCode.Unregistered)
             {
@@ -110,5 +117,5 @@ internal sealed class LeavePushWorker(IServiceScopeFactory scopes, FirebaseMessa
     }
 
     private sealed record Device(long Id, string Fid, DateTime UpdatedDate);
-    private sealed record PendingPush(long Id, long EmployeeId, int Attempts);
+    private sealed record PendingPush(long Id, long EmployeeId, string RefType, int Attempts);
 }

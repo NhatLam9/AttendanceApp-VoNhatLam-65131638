@@ -7,6 +7,23 @@ import 'package:material_ui/material_ui.dart';
 
 import 'attendance_api.dart';
 
+class ReviewNoticeScope extends InheritedNotifier<ValueNotifier<int>> {
+  const ReviewNoticeScope({super.key, required ValueNotifier<int> unread, required super.child})
+      : super(notifier: unread);
+  static int unreadOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ReviewNoticeScope>()?.notifier?.value ?? 0;
+  static void readOne(BuildContext context) {
+    if (!context.mounted) return;
+    final unread = context.getInheritedWidgetOfExactType<ReviewNoticeScope>()?.notifier;
+    if (unread != null && unread.value > 0) unread.value--;
+  }
+  static void clearUnread(BuildContext context) {
+    if (!context.mounted) return;
+    context.getInheritedWidgetOfExactType<ReviewNoticeScope>()?.notifier?.value = 0;
+  }
+
+}
+
 class LeavePush extends StatefulWidget {
   const LeavePush({
     super.key,
@@ -25,11 +42,52 @@ class LeavePush extends StatefulWidget {
 
 class _LeavePushState extends State<LeavePush> with WidgetsBindingObserver {
   static const _enabled = bool.fromEnvironment('ENABLE_FCM');
+  static const _pollEnabled = bool.fromEnvironment('ENABLE_NOTICE_POLL', defaultValue: _enabled);
 
   StreamSubscription<String>? _registration;
   StreamSubscription<RemoteMessage>? _messages;
   bool _connecting = false;
   bool _registered = false;
+  Timer? _reviewTimer;
+  final _unread = ValueNotifier<int>(0);
+  int? _lastReviewNotice;
+  bool _checkingReview = false;
+  bool _foreground = true;
+
+  Future<void> _checkReview() async {
+    if (!mounted || !_foreground || _checkingReview) return;
+    _checkingReview = true;
+    try {
+      final summary = await widget.session.reviewNotificationSummary();
+      if (!mounted) return;
+      _unread.value = summary.unread;
+      final latest = summary.latest;
+      final previous = _lastReviewNotice;
+      _lastReviewNotice = latest?.id ?? 0;
+      if (latest != null && previous != null && latest.id > previous && !latest.isRead && _foreground) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            icon: const Icon(Icons.notifications_active_outlined),
+            title: const Text('Đã xử lí'),
+            content: Text([
+              latest.content,
+              if (latest.requestCode != null) 'Mã đơn: ${latest.requestCode}',
+              'Xem lại tại biểu tượng chuông thông báo trên Trang chủ.',
+            ].join('\n\n')),
+            actions: [FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Đóng'),
+            )],
+          ),
+        );
+      }
+    } catch (_) {
+      // Optional notice must not interrupt employee workflows (including when offline).
+    } finally {
+      _checkingReview = false;
+    }
+  }
 
   bool get _supported =>
       _enabled &&
@@ -40,15 +98,21 @@ class _LeavePushState extends State<LeavePush> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    if (!_supported) return;
+    if (!_supported && !_pollEnabled) return;
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_connect());
+    if (_pollEnabled) {
+      unawaited(_checkReview());
+      _reviewTimer = Timer.periodic(const Duration(seconds: 15), (_) => unawaited(_checkReview()));
+    }
+    if (_supported) unawaited(_connect());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && !_registered) {
-      unawaited(_connect());
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) {
+      if (_pollEnabled) unawaited(_checkReview());
+      if (_supported && !_registered) unawaited(_connect());
     }
   }
 
@@ -70,8 +134,12 @@ class _LeavePushState extends State<LeavePush> with WidgetsBindingObserver {
       if (isIos && await messaging.getAPNSToken() == null) return;
       if (!mounted) return;
       _messages ??= FirebaseMessaging.onMessage.listen((message) {
-        if (mounted && message.data['type'] == 'leave-review') {
-          widget.onMessage();
+        if (!mounted) return;
+        switch (message.data['type']) {
+          case 'leave-review':
+          case 'explanation-review':
+            unawaited(_checkReview());
+            break;
         }
       }, onError: (Object _) {});
       _registration ??= messaging.onRegistered.listen(
@@ -102,12 +170,14 @@ class _LeavePushState extends State<LeavePush> with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    if (_supported) WidgetsBinding.instance.removeObserver(this);
+    if (_supported || _pollEnabled) WidgetsBinding.instance.removeObserver(this);
+    _reviewTimer?.cancel();
+    _unread.dispose();
     unawaited(_registration?.cancel());
     unawaited(_messages?.cancel());
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) => ReviewNoticeScope(unread: _unread, child: widget.child);
 }

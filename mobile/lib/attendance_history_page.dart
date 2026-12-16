@@ -4,6 +4,7 @@ import 'approved_leave_badge.dart';
 import 'attendance_api.dart';
 import 'attendance_format.dart';
 import 'explanation_page.dart';
+import 'explanation_eligibility.dart';
 
 DateTime _currentMonth() {
   final now = DateTime.now().toUtc().add(const Duration(hours: 7));
@@ -74,15 +75,7 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
     if (mounted && expired == true) Navigator.of(context).pop(true);
   }
 
-  bool _canExplain(AttendanceHistoryShift entry) {
-    final shift = entry.shift;
-    final end = DateTime.tryParse('${shift.date}T${shift.end}+07:00');
-    return entry.id != null &&
-        !shift.isOnLeave &&
-        (entry.checkIn == null || entry.checkOut == null) &&
-        end != null &&
-        !end.isAfter(DateTime.now());
-  }
+  bool _canExplain(AttendanceHistoryShift entry) => canExplainShift(entry);
 
   @override
   Widget build(BuildContext context) {

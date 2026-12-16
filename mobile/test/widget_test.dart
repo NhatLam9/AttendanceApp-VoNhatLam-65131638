@@ -151,6 +151,10 @@ void main() {
                 'checkOut': null,
               },
             ]);
+          case '/api/me/leave-balance':
+            return jsonResponse({'year': int.parse(request.url.queryParameters['year']!),
+              'allocated': true, 'totalDays': 12, 'usedDays': 2, 'pendingDays': 0,
+              'remainingDays': 10, 'availableDays': 10});
           case '/api/requests/leave':
             expect(request.headers['Authorization'], 'Bearer access-2');
             return jsonResponse([]);
@@ -332,8 +336,14 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('home-leave')));
     await tester.pumpAndSettle();
+    expect(find.text('Đơn nghỉ phép'), findsOneWidget);
+    expect(find.text('Đơn giải trình'), findsOneWidget);
+    await tester.tap(find.text('Đơn nghỉ phép'));
+    await tester.pumpAndSettle();
     expect(find.text('Xin nghỉ phép'), findsOneWidget);
-    expect(find.text('Bạn chưa có đơn nghỉ phép.'), findsOneWidget);
+    expect(find.text('Còn lại: 10 ngày'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     await tester.pageBack();
     await tester.pumpAndSettle();
 

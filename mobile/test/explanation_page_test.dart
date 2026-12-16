@@ -53,6 +53,7 @@ void main() {
             'assignmentId': 45,
             'checkType': 'IN',
             'requestedTime': '08:00:00',
+            'requestedOutTime': '17:00:00',
             'reason': 'Quên chấm công vào',
             'evidenceBase64': 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jDfoAAAAASUVORK5CYII=',
           });
@@ -64,6 +65,7 @@ void main() {
             'shiftName': 'Ca hành chính',
             'checkType': 'IN',
             'requestedUtc': '2026-01-15T01:00:00Z',
+            'requestedOutUtc': '2026-01-15T10:00:00Z',
             'reason': 'Quên chấm công vào',
             'status': 'Pending',
           };
@@ -88,19 +90,19 @@ void main() {
     expect(showMissing, isTrue);
     await tester.tap(find.text('Giải trình ca này'));
     await tester.pumpAndSettle();
-    expect(find.text('Lượt cần giải trình: IN'), findsOneWidget);
-    await tester.tap(find.text('Chọn giờ đề nghị'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Chọn'));
-    await tester.pumpAndSettle();
+    expect(find.text('Lượt cần giải trình: IN và OUT'), findsOneWidget);
+    expect(find.text('Giờ vào đề nghị: 08:00'), findsOneWidget);
+    expect(find.text('Giờ ra đề nghị: 17:00'), findsOneWidget);
     await tester.enterText(find.byType(TextFormField), 'Quên chấm công vào');
+    await tester.ensureVisible(find.text('Gửi giải trình'));
     await tester.tap(find.text('Gửi giải trình'));
     await tester.pumpAndSettle();
     expect(posts, 0);
     expect(find.text('Bạn phải đính kèm ảnh minh chứng.'), findsOneWidget);
     final accepted = await session.submitExplanation(45, 'IN', '08:00:00',
       'Quên chấm công vào',
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jDfoAAAAASUVORK5CYII=');
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jDfoAAAAASUVORK5CYII=',
+      requestedOutTime: '17:00:00');
     expect(posts, 1);
     expect(accepted.code, 'GT-91');
   });

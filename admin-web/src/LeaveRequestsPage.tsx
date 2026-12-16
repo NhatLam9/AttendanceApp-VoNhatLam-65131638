@@ -40,7 +40,13 @@ export default function LeaveRequestsPage({ accessToken, kind }: { accessToken: 
 
   useEffect(() => {
     const controller = new AbortController()
-    listReviewRequests(kind, accessToken, query, controller.signal)
+    let fetching = false
+    let blocked = false
+    async function refresh(background = false) {
+      if (controller.signal.aborted || fetching || blocked ||
+          (background && (document.hidden || inFlight.current))) return
+      fetching = true
+      await listReviewRequests(kind, accessToken, query, controller.signal)
       .then((page) => {
         if (controller.signal.aborted) return
         const lastPage = Math.max(1, Math.ceil(page.total / query.pageSize))
@@ -53,9 +59,29 @@ export default function LeaveRequestsPage({ accessToken, kind }: { accessToken: 
       .catch(async (failure: unknown) => {
         if (controller.signal.aborted) return
         const error = await reviewError(failure, `Không tải được danh sách ${noun}.`)
-        if (!controller.signal.aborted) setResult({ query, accessToken, rows: [], total: 0, error })
+        if (controller.signal.aborted) return
+        const denied = failure instanceof ApiError && (failure.status === 401 || failure.status === 403)
+        if (denied) blocked = true
+        setResult((previous) => {
+          // Keep the last good table visible during temporary background failures.
+          if (background && !denied && previous?.query === query &&
+              previous.accessToken === accessToken && !previous.error) return previous
+          return { query, accessToken, rows: [], total: 0, error }
+        })
       })
-    return () => controller.abort()
+      .finally(() => { fetching = false })
+    }
+    void refresh()
+    const timer = window.setInterval(() => { void refresh(true) }, 3000)
+    const resume = () => { if (!document.hidden) void refresh(true) }
+    document.addEventListener('visibilitychange', resume)
+    window.addEventListener('focus', resume)
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', resume)
+      window.removeEventListener('focus', resume)
+    }
   }, [accessToken, kind, noun, query])
 
   function reload() {
@@ -95,7 +121,7 @@ export default function LeaveRequestsPage({ accessToken, kind }: { accessToken: 
     { title: kind === 'leave' ? 'Thời gian nghỉ' : 'Ngày làm', key: 'period',
       render: (_, row) => 'workDate' in row ? formatDate(row.workDate) : period(row) },
     { title: kind === 'leave' ? 'Số ngày' : 'Giờ đề nghị', key: 'amount',
-      render: (_, row) => 'checkType' in row ? `${row.checkType} ${vietnamTime(row.requestedUtc)}` : formatDays.format(row.leaveDays) },
+      render: (_, row) => 'checkType' in row ? `${row.checkType} ${vietnamTime(row.requestedUtc)}${row.requestedOutUtc ? ' · OUT ' + vietnamTime(row.requestedOutUtc) : ''}` : formatDays.format(row.leaveDays) },
     { title: 'Trạng thái', dataIndex: 'status', render: statusTag },
     { title: 'Thao tác', key: 'action', render: (_, row) => <Button onClick={() => open(row)}>
       {row.status === 'Pending' ? 'Xem và xử lý' : 'Xem chi tiết'}
@@ -147,7 +173,7 @@ export default function LeaveRequestsPage({ accessToken, kind }: { accessToken: 
           { key: 'shift', label: 'Ca làm việc', children: selected.startTime && selected.endTime
             ? `${selected.shiftName ?? ''} · ${selected.startTime.slice(0, 5)}–${selected.endTime.slice(0, 5)}` : '—' },
           { key: 'evidence', label: 'Ảnh minh chứng', children: <ExplanationEvidence key={selected.id} id={selected.id} accessToken={accessToken} /> },
-          { key: 'request', label: 'Giờ đề nghị', children: `${selected.checkType} ${vietnamTime(selected.requestedUtc)}` },
+          { key: 'request', label: 'Giờ đề nghị', children: `${selected.checkType} ${vietnamTime(selected.requestedUtc)}${selected.requestedOutUtc ? ' · OUT ' + vietnamTime(selected.requestedOutUtc) : ''}` },
           { key: 'punches', label: 'Giờ đã ghi nhận', children:
             `IN: ${vietnamTime(selected.checkInUtc)} · OUT: ${vietnamTime(selected.checkOutUtc)}` },
         ] : [

@@ -22,6 +22,52 @@ class _LeavePageState extends State<LeavePage> {
   DateTime? _from;
   DateTime? _to;
   List<LeaveRequest> _requests = [];
+  LeaveBalance? _balance;
+  String? _balanceError;
+  int _balanceGeneration = 0;
+  int get _balanceYear => _from?.year ?? DateTime.now().toUtc().add(const Duration(hours: 7)).year;
+
+  Future<void> _loadBalance() async {
+    final generation = ++_balanceGeneration;
+    final year = _balanceYear;
+    if (mounted) setState(() { _balance = null; _balanceError = null; });
+    try {
+      final value = await widget.session.leaveBalance(year);
+      if (mounted && generation == _balanceGeneration) setState(() => _balance = value);
+    } on ApiFailure catch (error) {
+      if (mounted && generation == _balanceGeneration && !_sessionExpired(error)) {
+        setState(() => _balanceError = error.message);
+      }
+    }
+  }
+
+  Widget _balanceCard(BuildContext context) {
+    final value = _balance;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Quỹ phép năm $_balanceYear', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          if (_balanceError != null) ...[
+            Text(_balanceError!),
+            TextButton(onPressed: _loadBalance, child: const Text('Tải lại quỹ phép')),
+          ] else if (value == null)
+            const LinearProgressIndicator()
+          else if (!value.allocated)
+            const Text('Bạn chưa được cấp quỹ phép cho năm này.')
+          else ...[
+            Text('Tổng số ngày phép: ${value.total} ngày'),
+            Text('Đã sử dụng: ${value.used} ngày'),
+            Text('Còn lại: ${value.remaining} ngày'),
+            Text('Đang chờ duyệt: ${value.pending} ngày'),
+            Text('Có thể đăng ký: ${value.available} ngày',
+              style: const TextStyle(fontWeight: FontWeight.bold)),
+          ],
+        ]),
+      ),
+    );
+  }
   bool _loading = false;
   bool _submitting = false;
   int? _pdfRequestId;
@@ -63,7 +109,10 @@ class _LeavePageState extends State<LeavePage> {
     });
     try {
       final requests = await widget.session.leaveRequests();
-      if (mounted) setState(() => _requests = requests);
+      if (mounted) {
+        setState(() => _requests = requests);
+        await _loadBalance();
+      }
     } on ApiFailure catch (error) {
       if (mounted && !_sessionExpired(error)) {
         setState(() => _listError = error.message);
@@ -99,6 +148,7 @@ class _LeavePageState extends State<LeavePage> {
         _to = picked;
       }
     });
+    await _loadBalance();
   }
 
   Future<void> _submit() async {
@@ -131,6 +181,7 @@ class _LeavePageState extends State<LeavePage> {
       });
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Đã gửi đơn nghỉ phép.')));
+      await _loadBalance();
     } on ApiFailure catch (error) {
       if (mounted && !_sessionExpired(error)) {
         setState(() => _submitError = error.message);
@@ -213,6 +264,7 @@ class _LeavePageState extends State<LeavePage> {
         ];
       });
       _showNotice('Đã hủy đơn ${cancelled.code}.');
+      await _loadBalance();
     } on ApiFailure catch (error) {
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       if (_sessionExpired(error)) return;
@@ -253,6 +305,8 @@ class _LeavePageState extends State<LeavePage> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(16),
             children: [
+              _balanceCard(context),
+              const SizedBox(height: 12),
               Form(
                 key: _form,
                 child: Column(

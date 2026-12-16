@@ -176,6 +176,9 @@ class ExplanationRequest {
       shiftName = json['shiftName'] as String?,
       checkType = json['checkType'] as String,
       requested = DateTime.parse(json['requestedUtc'] as String),
+      requestedOut = json['requestedOutUtc'] == null
+          ? null
+          : DateTime.parse(json['requestedOutUtc'] as String),
       reason = json['reason'] as String,
       status = json['status'] as String,
       rejectReason = json['rejectReason'] as String?;
@@ -186,10 +189,43 @@ class ExplanationRequest {
   final String? shiftName;
   final String checkType;
   final DateTime requested;
+  final DateTime? requestedOut;
   final String reason;
   final String status;
   final String? rejectReason;
 }
+
+class ReviewNotification {
+  ReviewNotification.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as int,
+      title = json['title'] as String,
+      content = json['content'] as String,
+      created = DateTime.parse(json['createdUtc'] as String),
+      isRead = json['isRead'] == true,
+      requestCode = json['requestCode'] as String?;
+  final int id;
+  final String title;
+  final String content;
+  final DateTime created;
+  final bool isRead;
+  final String? requestCode;
+}
+
+typedef ReviewNotificationPage = ({
+  List<ReviewNotification> items,
+  bool hasMore,
+});
+typedef ReviewNotificationSummary = ({int unread, ReviewNotification? latest});
+
+typedef LeaveBalance = ({
+  int year,
+  bool allocated,
+  num total,
+  num used,
+  num pending,
+  num remaining,
+  num available,
+});
 
 typedef ExplanationPageData = ({List<ExplanationRequest> items, int total});
 const _explanationPath = '/api/me/explanations';
@@ -408,6 +444,109 @@ class AttendanceApi {
         .toList(),
   );
 
+  Future<Set<int>> pendingExplanationAssignments(String access) async =>
+      _decode(
+        await _request(
+          'GET',
+          '$_explanationPath/pending-assignments',
+          access: access,
+        ),
+        (json) => (json as List<dynamic>).cast<int>().toSet(),
+      );
+
+  Future<ReviewNotificationPage> reviewNotifications(
+    String access,
+    int page,
+  ) async => _decode(
+    await _request(
+      'GET',
+      '/api/me/review-notifications',
+      access: access,
+      query: {'page': '$page'},
+    ),
+    (json) {
+      final row = json as Map<String, dynamic>;
+      return (
+        items: (row['items'] as List<dynamic>)
+            .map(
+              (item) =>
+                  ReviewNotification.fromJson(item as Map<String, dynamic>),
+            )
+            .toList(),
+        hasMore: row['hasMore'] == true,
+      );
+    },
+  );
+
+  Future<ReviewNotificationSummary> reviewNotificationSummary(
+    String access,
+  ) async => _decode(
+    await _request(
+      'GET',
+      '/api/me/review-notifications/summary',
+      access: access,
+    ),
+    (json) {
+      final row = json as Map<String, dynamic>;
+      return (
+        unread: row['unread'] as int,
+        latest: row['latest'] == null
+            ? null
+            : ReviewNotification.fromJson(
+                row['latest'] as Map<String, dynamic>,
+              ),
+      );
+    },
+  );
+
+  Future<void> markReviewNotificationRead(String access, int id) async {
+    _decode(
+      await _request(
+        'POST',
+        '/api/me/review-notifications/$id/read',
+        access: access,
+      ),
+      (_) => true,
+    );
+  }
+
+  Future<void> markAllReviewNotificationsRead(String access) async {
+    _decode(
+      await _request(
+        'POST',
+        '/api/me/review-notifications/read-all',
+        access: access,
+      ),
+      (_) => true,
+    );
+  }
+
+  Future<int> explanationReviewNotice(String access) async => _decode(
+    await _request('GET', '$_explanationPath/review-notice', access: access),
+    (json) => (json as Map<String, dynamic>)['id'] as int,
+  );
+
+  Future<LeaveBalance> leaveBalance(String access, int year) async => _decode(
+    await _request(
+      'GET',
+      '/api/me/leave-balance',
+      access: access,
+      query: {'year': '$year'},
+    ),
+    (json) {
+      final row = json as Map<String, dynamic>;
+      return (
+        year: row['year'] as int,
+        allocated: row['allocated'] as bool,
+        total: row['totalDays'] as num,
+        used: row['usedDays'] as num,
+        pending: row['pendingDays'] as num,
+        remaining: row['remainingDays'] as num,
+        available: row['availableDays'] as num,
+      );
+    },
+  );
+
   Future<ExplanationPageData> explanations(String access, int page) async =>
       _decode(
         await _request(
@@ -436,8 +575,9 @@ class AttendanceApi {
     String checkType,
     String requestedTime,
     String reason,
-    String evidenceBase64,
-  ) async => _decode(
+    String evidenceBase64, {
+    String? requestedOutTime,
+  }) async => _decode(
     await _request(
       'POST',
       _explanationPath,
@@ -448,6 +588,7 @@ class AttendanceApi {
         'requestedTime': requestedTime,
         'reason': reason,
         'evidenceBase64': evidenceBase64,
+        'requestedOutTime': ?requestedOutTime,
       },
     ),
     (json) => ExplanationRequest.fromJson(json as Map<String, dynamic>),
@@ -596,6 +737,22 @@ class AttendanceSession {
     ),
   );
 
+  Future<Set<int>> pendingExplanationAssignments() =>
+      _authorized(api.pendingExplanationAssignments);
+  Future<ReviewNotificationPage> reviewNotifications(int page) =>
+      _authorized((access) => api.reviewNotifications(access, page));
+  Future<ReviewNotificationSummary> reviewNotificationSummary() =>
+      _authorized(api.reviewNotificationSummary);
+  Future<void> markReviewNotificationRead(int id) =>
+      _authorized((access) => api.markReviewNotificationRead(access, id));
+  Future<void> markAllReviewNotificationsRead() =>
+      _authorized(api.markAllReviewNotificationsRead);
+  Future<int> explanationReviewNotice() =>
+      _authorized(api.explanationReviewNotice);
+
+  Future<LeaveBalance> leaveBalance(int year) =>
+      _authorized((access) => api.leaveBalance(access, year));
+
   Future<ExplanationPageData> explanations(int page) =>
       _authorized((access) => api.explanations(access, page));
 
@@ -604,8 +761,9 @@ class AttendanceSession {
     String checkType,
     String requestedTime,
     String reason,
-    String evidenceBase64,
-  ) => _authorized(
+    String evidenceBase64, {
+    String? requestedOutTime,
+  }) => _authorized(
     (access) => api.submitExplanation(
       access,
       assignmentId,
@@ -613,6 +771,7 @@ class AttendanceSession {
       requestedTime,
       reason,
       evidenceBase64,
+      requestedOutTime: requestedOutTime,
     ),
   );
 

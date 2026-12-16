@@ -34,6 +34,7 @@ export type ExplanationRequest = ReviewRequestSummary & {
   endTime: string | null
   checkType: 'IN' | 'OUT'
   requestedUtc: string
+  requestedOutUtc?: string | null
   checkInUtc: string | null
   checkOutUtc: string | null
 }

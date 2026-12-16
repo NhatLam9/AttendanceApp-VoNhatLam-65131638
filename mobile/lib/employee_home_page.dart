@@ -5,7 +5,9 @@ import 'attendance_api.dart';
 import 'attendance_history_page.dart';
 import 'clock_page.dart';
 import 'employee_profile_page.dart';
-import 'leave_page.dart';
+import 'requests_menu_page.dart';
+import 'review_notifications_page.dart';
+import 'leave_push.dart';
 import 'schedule_page.dart';
 
 class EmployeeHomePage extends StatelessWidget {
@@ -53,7 +55,7 @@ class EmployeeHomePage extends StatelessWidget {
   );
 
   void _leave(BuildContext context) =>
-      _open(context, (_) => LeavePage(session: session));
+      _open(context, (_) => RequestsMenuPage(session: session));
 
   @override
   Widget build(BuildContext context) {
@@ -146,6 +148,7 @@ class EmployeeHomePage extends StatelessWidget {
 
   Widget _header(BuildContext context) {
     final title = Theme.of(context).textTheme.titleLarge;
+    final unread = ReviewNoticeScope.unreadOf(context);
     final profileLine =
         profile.positionName ?? profile.departmentName ?? 'Nhân viên';
     return Column(
@@ -173,6 +176,23 @@ class EmployeeHomePage extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+            IconButton(
+              key: const ValueKey('home-notifications'),
+              tooltip: 'Thông báo',
+              onPressed: () => _open(context, (_) => ReviewNotificationsPage(session: session,
+                onRead: () => ReviewNoticeScope.readOne(context),
+                onReadAll: () => ReviewNoticeScope.clearUnread(context))),
+              icon: Stack(clipBehavior: Clip.none, children: [
+                const Icon(Icons.notifications_none_rounded, color: Colors.white, size: 30),
+                if (unread > 0)
+                  Positioned(right: -5, top: -5, child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                    decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(12)),
+                    child: Text(unread > 99 ? '99+' : '$unread',
+                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                  )),
+              ]),
             ),
           ],
         ),
@@ -286,9 +306,9 @@ class EmployeeHomePage extends StatelessWidget {
               horizontal: 16,
               vertical: 7,
             ),
-            leading: const _ShortcutIcon(Icons.event_busy_outlined),
+            leading: const _ShortcutIcon(Icons.description_outlined),
             title: const Text(
-              'Đơn nghỉ phép',
+              'Đơn từ',
               style: TextStyle(color: _ink, fontWeight: FontWeight.w700),
             ),
             trailing: const Icon(Icons.chevron_right, color: _blue),

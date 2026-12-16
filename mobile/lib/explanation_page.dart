@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'attendance_api.dart';
 import 'attendance_format.dart';
+import 'explanation_eligibility.dart';
+import 'explanation_shift_picker_page.dart';
 
 String _dateLabel(String value) => value.split('-').reversed.join('/');
 
@@ -22,6 +24,39 @@ class _ExplanationPageState extends State<ExplanationPage> {
   final _form = GlobalKey<FormState>();
   final _reason = TextEditingController();
   TimeOfDay? _time;
+  TimeOfDay? _outTime;
+
+  TimeOfDay _planned(String value) {
+    final parts = value.split(':');
+    return TimeOfDay(hour: int.parse(parts[0]), minute: int.parse(parts[1]));
+  }
+
+  String _clock(TimeOfDay value) =>
+      '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
+
+  bool _bothMissing(AttendanceHistoryShift entry) => needsExplanationIn(entry) && needsExplanationOut(entry);
+
+  bool _choosing = false;
+
+  Future<void> _chooseShift() async {
+    if (_choosing) return;
+    setState(() => _choosing = true);
+    try {
+      final selected = await Navigator.of(context).push<Object>(MaterialPageRoute(
+        builder: (_) => ExplanationShiftPickerPage(session: widget.session),
+      ));
+      if (!mounted) return;
+      if (selected == true) { Navigator.of(context).pop(true); return; }
+      if (selected is! AttendanceHistoryShift) return;
+      final result = await Navigator.of(context).push<bool>(MaterialPageRoute(
+        builder: (_) => ExplanationPage(session: widget.session, entry: selected)));
+      if (!mounted) return;
+      if (result == true) { Navigator.of(context).pop(true); return; }
+      await _load(1);
+    } finally {
+      if (mounted) setState(() => _choosing = false);
+    }
+  }
   Uint8List? _evidence;
   bool _picking = false;
 
@@ -65,6 +100,11 @@ class _ExplanationPageState extends State<ExplanationPage> {
   @override
   void initState() {
     super.initState();
+    final entry = widget.entry;
+    if (entry != null) {
+      _time = _planned(needsExplanationIn(entry) ? entry.shift.start : entry.shift.end);
+      if (_bothMissing(entry)) _outTime = _planned(entry.shift.end);
+    }
     _load(1);
   }
 
@@ -105,7 +145,7 @@ class _ExplanationPageState extends State<ExplanationPage> {
   }
 
   String _checkType(AttendanceHistoryShift entry) =>
-      entry.checkIn == null ? 'IN' : 'OUT';
+      needsExplanationIn(entry) ? 'IN' : 'OUT';
 
   Future<void> _send(AttendanceHistoryShift entry) async {
     if (_loading || _sending || !_form.currentState!.validate()) return;
@@ -122,8 +162,12 @@ class _ExplanationPageState extends State<ExplanationPage> {
       return;
     }
 
-    final requested =
-        '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}:00';
+    final out = _outTime;
+    if (_bothMissing(entry) && (out == null || out.hour * 60 + out.minute <= time.hour * 60 + time.minute)) {
+      setState(() => _error = 'Giờ ra phải sau giờ vào.');
+      return;
+    }
+    final requested = '${_clock(time)}:00';
     setState(() {
       _sending = true;
       _error = null;
@@ -136,6 +180,7 @@ class _ExplanationPageState extends State<ExplanationPage> {
         requested,
         _reason.text.trim(),
         base64Encode(evidence),
+        requestedOutTime: _bothMissing(entry) ? '${_clock(out!)}:00' : null,
       );
       if (!mounted) return;
       setState(() {
@@ -154,52 +199,38 @@ class _ExplanationPageState extends State<ExplanationPage> {
     if (mounted && refresh) await _load(1);
   }
 
+  Widget _timeButton(String label, TimeOfDay value, ValueChanged<TimeOfDay> onChange) =>
+      OutlinedButton.icon(
+        onPressed: _sending ? null : () async {
+          final picked = await showTimePicker(context: context, initialTime: value,
+            helpText: label, confirmText: 'Chọn', cancelText: 'Quay lại',
+            builder: (context, child) => MediaQuery(data: MediaQuery.of(context)
+              .copyWith(alwaysUse24HourFormat: true), child: child!));
+          if (mounted && picked != null) onChange(picked);
+        },
+        icon: const Icon(Icons.access_time),
+        label: Text('$label: ${_clock(value)}'),
+      );
+
   Widget _requestForm(AttendanceHistoryShift entry) {
     final type = _checkType(entry);
-    final planned = type == 'IN' ? entry.shift.start : entry.shift.end;
+    final both = _bothMissing(entry);
     return Form(
       key: _form,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            '${entry.shift.name} · ${_dateLabel(entry.shift.date)}',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          Text('Lượt cần giải trình: $type'),
-          OutlinedButton.icon(
-            onPressed: _sending
-                ? null
-                : () async {
-                    final suggested = planned.split(':');
-                    final picked = await showTimePicker(
-                      context: context,
-                      initialTime:
-                          _time ??
-                          TimeOfDay(
-                            hour: int.parse(suggested[0]),
-                            minute: int.parse(suggested[1]),
-                          ),
-                      helpText: 'Giờ chấm công đề nghị',
-                      confirmText: 'Chọn',
-                      cancelText: 'Quay lại',
-                      builder: (context, child) => MediaQuery(
-                        data: MediaQuery.of(context)
-                            .copyWith(alwaysUse24HourFormat: true),
-                        child: child!,
-                      ),
-                    );
-                    if (mounted && picked != null) {
-                      setState(() => _time = picked);
-                    }
-                  },
-            icon: const Icon(Icons.access_time),
-            label: Text(
-              _time == null
-                  ? 'Chọn giờ đề nghị'
-                  : '${_time!.hour.toString().padLeft(2, '0')}:${_time!.minute.toString().padLeft(2, '0')}',
-            ),
-          ),
+          Text('${entry.shift.name} · ${_dateLabel(entry.shift.date)}',
+            style: Theme.of(context).textTheme.titleMedium),
+          Text('Ca được phân: ${entry.shift.start.substring(0, 5)} – ${entry.shift.end.substring(0, 5)}'),
+          Text('Lượt cần giải trình: ${both ? 'IN và OUT' : type}'),
+          Text('Thực tế IN: ${entry.checkIn == null ? "Chưa có" : formatVietnamTime(entry.checkIn!.checkTime)}'
+            ' · OUT: ${entry.checkOut == null ? "Chưa có" : formatVietnamTime(entry.checkOut!.checkTime)}'),
+          const Text('Giờ được điền sẵn theo ca; chỉnh lại nếu khác thực tế.'),
+          _timeButton(type == 'IN' ? 'Giờ vào đề nghị' : 'Giờ ra đề nghị', _time!,
+            (value) => setState(() => _time = value)),
+          if (both)
+            _timeButton('Giờ ra đề nghị', _outTime!, (value) => setState(() => _outTime = value)),
           const SizedBox(height: 8),
           TextFormField(
             controller: _reason,
@@ -247,6 +278,10 @@ class _ExplanationPageState extends State<ExplanationPage> {
             padding: const EdgeInsets.all(16),
             children: [
               if (!_sent && widget.entry != null) _requestForm(widget.entry!),
+              if (widget.entry == null)
+                FilledButton.icon(onPressed: _choosing || _sending ? null : _chooseShift, icon: const Icon(Icons.add),
+                  label: const Text('Tạo đơn giải trình')),
+
               if (_error case final String message) ...[
                 Text(
                   message,
@@ -275,6 +310,8 @@ class _ExplanationPageState extends State<ExplanationPage> {
                       [
                         '${_dateLabel(row.workDate)} · ${row.shiftName ?? 'Ca làm việc'}',
                         '${row.checkType} đề nghị: ${formatVietnamTime(row.requested)}',
+                        if (row.requestedOut case final DateTime out)
+                          'OUT đề nghị: ${formatVietnamTime(out)}',
                         row.reason,
                         if (row.rejectReason case final String reason)
                           'Lý do từ chối: $reason',

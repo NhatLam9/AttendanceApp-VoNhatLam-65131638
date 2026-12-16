@@ -27,6 +27,32 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
         return await List(query, employeeId, 0, ct);
     }
 
+    [Authorize(Roles = "EMPLOYEE")]
+    [HttpGet("review-notice")]
+    public async Task<IActionResult> ReviewNotice(CancellationToken ct)
+    {
+        if (!TryEmployee(out var employeeId)) return Forbid();
+        var latest = await db.Database.SqlQuery<long>($"""
+            SELECT COALESCE(MAX(id), 0) AS [Value]
+            FROM dbo.notifications
+            WHERE employee_id = {employeeId} AND ref_type = 'explanation-review' AND deleted = 0
+            """).SingleAsync(ct);
+        return Ok(new { id = latest });
+    }
+
+    [Authorize(Roles = "EMPLOYEE")]
+    [HttpGet("pending-assignments")]
+    public async Task<IActionResult> PendingAssignments(CancellationToken ct)
+    {
+        if (!TryEmployee(out var employeeId)) return Forbid();
+        var ids = await db.Database.SqlQuery<long>($"""
+            SELECT DISTINCT shift_assignment_id AS [Value] FROM dbo.requests
+            WHERE employee_id = {employeeId} AND deleted = 0 AND status = 'Pending'
+              AND explain_check_type IS NOT NULL AND shift_assignment_id IS NOT NULL
+            """).ToListAsync(ct);
+        return Ok(ids);
+    }
+
     [Authorize(Roles = ReviewRoles)]
     [HttpGet("/api/admin/explanations")]
     public async Task<ActionResult<WorkConfigurationPage<ExplanationItem>>> ReviewList(
@@ -67,7 +93,14 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
             var shift = await LockShift(input.AssignmentId, employeeId, 0, ct);
             if (shift is null) return MissingShift();
             var requested = ToUtc(shift.WorkDate, input.RequestedTime!.Value);
-            if (PunchConflict(shift, input.CheckType, requested) is { } error) return ConflictDetail(error);
+            var requestedOut = input.RequestedOutTime is TimeOnly outTime
+                ? ToUtc(shift.WorkDate, outTime) : (DateTime?)null;
+            var needsIn = shift.CheckInUtc is null || (shift.CheckInStatus == "Late" && !shift.CheckInAdjusted);
+            var needsOut = shift.CheckOutUtc is null || (shift.CheckOutStatus == "EarlyLeave" && !shift.CheckOutAdjusted);
+            if (needsIn && needsOut && requestedOut is null)
+                return ConflictDetail("Hãy gửi giờ vào và giờ ra trong cùng một đơn giải trình.");
+            if (ValidateRequestedPunches(shift, input.CheckType, requested, requestedOut) is { } error)
+                return ConflictDetail(error);
 
             var typeId = await db.Database.SqlQuery<long>($"""
                 SELECT id AS [Value] FROM dbo.request_types WHERE type_code = N'EXPLAIN' AND deleted = 0
@@ -76,18 +109,18 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
 
             var pending = await db.Database.SqlQuery<long>($"""
                 SELECT id AS [Value] FROM dbo.requests
-                WHERE shift_assignment_id = {input.AssignmentId} AND explain_check_type = {input.CheckType}
+                WHERE shift_assignment_id = {input.AssignmentId} AND explain_check_type IS NOT NULL
                   AND status = 'Pending' AND deleted = 0
                 """).AnyAsync(ct);
-            if (pending) return ConflictDetail("Lượt chấm công này đã có đơn giải trình đang chờ duyệt.");
+            if (pending) return ConflictDetail("Ca này đã có đơn giải trình đang chờ duyệt.");
 
             var code = $"GT-{Guid.NewGuid():N}"[..28];
             var ids = await db.Database.SqlQuery<long>($"""
                 INSERT INTO dbo.requests (request_code, employee_id, request_type_id, from_date, to_date,
-                    shift_assignment_id, explain_check_type, explain_check_time_utc, reason, created_user, updated_user)
+                    shift_assignment_id, explain_check_type, explain_check_time_utc, explain_out_time_utc, reason, created_user, updated_user)
                 OUTPUT INSERTED.id AS [Value]
                 VALUES ({code}, {employeeId}, {typeId}, {shift.WorkDate}, {shift.WorkDate}, {input.AssignmentId},
-                    {input.CheckType}, {requested}, {input.Reason.Trim()}, {employeeId}, {employeeId})
+                    {input.CheckType}, {requested}, {requestedOut}, {input.Reason.Trim()}, {employeeId}, {employeeId})
                 """).ToListAsync(ct);
             var id = ids.Single();
             await db.Database.ExecuteSqlAsync($"""
@@ -177,17 +210,13 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
                 if (shift is null || shift.WorkDate != request.WorkDate || shift.EmployeeId != request.EmployeeId ||
                     request.AssignmentId != item.AssignmentId) return MissingShift();
 
-                var utc = request.RequestedUtc;
-                if (PunchConflict(shift, request.CheckType, utc) is { } error) return ConflictDetail(error);
-                var local = TimeOnly.FromDateTime(utc + VietnamOffset);
-                var (punchStatus, late) = AttendanceRules.Classify(
-                    request.CheckType == "IN", local, shift.StartTime, shift.EndTime, shift.LateGrace, shift.EarlyGrace);
-                await db.Database.ExecuteSqlAsync($"""
-                    INSERT INTO dbo.attendance_logs (employee_id, shift_assignment_id, check_type, check_time, method,
-                        status, late_minutes, source_request_id, created_user, updated_user)
-                    VALUES ({request.EmployeeId}, {request.AssignmentId}, {request.CheckType}, {utc}, 'EXPLAIN',
-                        {punchStatus}, {late}, {id}, {scope.Actor}, {scope.Actor})
-                    """, ct);
+                if (ValidateRequestedPunches(shift, request.CheckType, request.RequestedUtc, request.RequestedOutUtc) is { } error)
+                    return ConflictDetail(error);
+                if (await ApplyPunch(request, shift, request.CheckType, request.RequestedUtc, scope.Actor, ct) != 1)
+                    return Changed();
+                if (request.RequestedOutUtc is DateTime outUtc &&
+                    await ApplyPunch(request, shift, "OUT", outUtc, scope.Actor, ct) != 1)
+                    return Changed();
             }
 
             var updated = await db.Database.ExecuteSqlAsync($"""
@@ -201,6 +230,16 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
             var after = await db.AuditSnapshotAsync(AuditedTable.Requests, id, ct);
             await db.WriteAuditAsync(HttpContext, scope.Actor, rejection is null ? "APPROVE" : "REJECT",
                 AuditedTable.Requests, id, before, after, ct);
+
+            // Persist the notification in the same transaction as the review and adjustment.
+            var notificationBody = rejection is null
+                ? "Đơn giải trình chấm công của bạn đã được duyệt."
+                : "Đơn giải trình chấm công của bạn đã bị từ chối.";
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO dbo.notifications (employee_id, title, content, ref_type, ref_id, created_user, updated_user)
+                VALUES ({request.EmployeeId}, N'Đơn giải trình', {notificationBody}, 'explanation-review', {id}, {scope.Actor}, {scope.Actor})
+                """, ct);
+
             await transaction.CommitAsync(ct);
             return NoContent();
         }
@@ -208,6 +247,53 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
         {
             return Changed();
         }
+    }
+
+    private Task<int> ApplyPunch(ExplanationItem request, ExplanationShift shift, string checkType,
+        DateTime utc, long actor, CancellationToken ct)
+    {
+        var local = TimeOnly.FromDateTime(utc + VietnamOffset);
+        var (punchStatus, late) = AttendanceRules.Classify(
+            checkType == "IN", local, shift.StartTime, shift.EndTime, shift.LateGrace, shift.EarlyGrace);
+        var existing = checkType == "IN" ? shift.CheckInUtc : shift.CheckOutUtc;
+        if (existing is DateTime oldUtc)
+        {
+            // Keep the original scan, status, method and correction history in a separate audit table.
+            // Only an unadjusted Late/EarlyLeave punch can be changed; a valid punch cannot be overwritten.
+            var expectedStatus = checkType == "IN" ? "Late" : "EarlyLeave";
+            return db.Database.ExecuteSqlAsync($"""
+                UPDATE dbo.attendance_logs
+                SET check_time = {utc}, status = {punchStatus}, late_minutes = {late},
+                    method = 'EXPLAIN', source_request_id = {request.Id},
+                    updated_user = {actor}, updated_date = SYSUTCDATETIME()
+                OUTPUT INSERTED.id, INSERTED.source_request_id, INSERTED.check_type,
+                       DELETED.check_time, DELETED.status, DELETED.late_minutes, DELETED.method,
+                       INSERTED.check_time, INSERTED.status, INSERTED.late_minutes, INSERTED.updated_user
+                INTO dbo.attendance_explanation_adjustments
+                    (attendance_log_id, request_id, check_type, old_check_time, old_status,
+                     old_late_minutes, old_method, new_check_time, new_status, new_late_minutes, actor_id)
+                WHERE employee_id = {request.EmployeeId} AND shift_assignment_id = {request.AssignmentId}
+                  AND check_type = {checkType} AND check_time = {oldUtc} AND status = {expectedStatus}
+                  AND source_request_id IS NULL AND deleted = 0
+                """, ct);
+        }
+        return db.Database.ExecuteSqlAsync($"""
+            INSERT INTO dbo.attendance_logs (employee_id, shift_assignment_id, check_type, check_time, method,
+                status, late_minutes, source_request_id, created_user, updated_user)
+            VALUES ({request.EmployeeId}, {request.AssignmentId}, {checkType}, {utc}, 'EXPLAIN',
+                {punchStatus}, {late}, {request.Id}, {actor}, {actor})
+            """, ct);
+    }
+
+    private static string? ValidateRequestedPunches(ExplanationShift shift, string checkType,
+        DateTime requested, DateTime? requestedOut)
+    {
+        if (requestedOut is not DateTime outUtc) return PunchConflict(shift, checkType, requested);
+        if (checkType != "IN" || outUtc <= requested)
+            return "Giờ ra phải sau giờ vào.";
+        if (PunchConflict(shift with { CheckOutUtc = outUtc }, "IN", requested) is { } firstError)
+            return firstError;
+        return PunchConflict(shift with { CheckInUtc = requested }, "OUT", outUtc);
     }
 
     private IQueryable<ExplanationItem> Items(long employeeId, long departmentId) =>
@@ -218,6 +304,7 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
                    r.shift_assignment_id AS AssignmentId, r.from_date AS WorkDate,
                    s.shift_name AS ShiftName, s.start_time AS StartTime, s.end_time AS EndTime,
                    r.explain_check_type AS CheckType, r.explain_check_time_utc AS RequestedUtc,
+                   r.explain_out_time_utc AS RequestedOutUtc,
                    r.reason AS Reason, r.status AS Status, r.reject_reason AS RejectReason,
                    ci.check_time AS CheckInUtc, co.check_time AS CheckOutUtc
             FROM dbo.requests AS r
@@ -244,16 +331,20 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
         const string sql = $$"""
             SELECT a.employee_id AS EmployeeId, a.work_date AS WorkDate, s.start_time AS StartTime, s.end_time AS EndTime,
                    s.late_grace_min AS LateGrace, s.early_leave_grace_min AS EarlyGrace,
-                   ci.check_time AS CheckInUtc, co.check_time AS CheckOutUtc, {{ApprovedLeaveCalendar.IsOnLeave}}
+                   ci.check_time AS CheckInUtc, co.check_time AS CheckOutUtc,
+                   ci.status AS CheckInStatus, co.status AS CheckOutStatus,
+                   CAST(CASE WHEN ci.source_request_id IS NULL THEN 0 ELSE 1 END AS bit) AS CheckInAdjusted,
+                   CAST(CASE WHEN co.source_request_id IS NULL THEN 0 ELSE 1 END AS bit) AS CheckOutAdjusted,
+                   {{ApprovedLeaveCalendar.IsOnLeave}}
             FROM dbo.shift_assignments AS a WITH (UPDLOCK, HOLDLOCK)
             JOIN dbo.shifts AS s ON s.id = a.shift_id
             JOIN dbo.employees AS e ON e.id = a.employee_id
-            OUTER APPLY (SELECT MIN(l.check_time) AS check_time FROM dbo.attendance_logs AS l
+            OUTER APPLY (SELECT TOP (1) l.check_time, l.status, l.source_request_id FROM dbo.attendance_logs AS l
                          WHERE l.shift_assignment_id = a.id AND l.employee_id = a.employee_id
-                           AND l.check_type = 'IN' AND l.deleted = 0) AS ci
-            OUTER APPLY (SELECT MIN(l.check_time) AS check_time FROM dbo.attendance_logs AS l
+                           AND l.check_type = 'IN' AND l.deleted = 0 ORDER BY l.check_time, l.id) AS ci
+            OUTER APPLY (SELECT TOP (1) l.check_time, l.status, l.source_request_id FROM dbo.attendance_logs AS l
                          WHERE l.shift_assignment_id = a.id AND l.employee_id = a.employee_id
-                           AND l.check_type = 'OUT' AND l.deleted = 0) AS co
+                           AND l.check_type = 'OUT' AND l.deleted = 0 ORDER BY l.check_time, l.id) AS co
             WHERE a.id = {0} AND a.deleted = 0 AND e.deleted = 0
               AND ({1} = 0 OR a.employee_id = {1}) AND ({2} = 0 OR e.department_id = {2})
             """;
@@ -263,6 +354,7 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
     private static ExplanationItem AsUtc(ExplanationItem row) => row with
     {
         RequestedUtc = DateTime.SpecifyKind(row.RequestedUtc, DateTimeKind.Utc),
+        RequestedOutUtc = row.RequestedOutUtc is DateTime requestedOut ? DateTime.SpecifyKind(requestedOut, DateTimeKind.Utc) : null,
         CheckInUtc = row.CheckInUtc is DateTime checkIn ? DateTime.SpecifyKind(checkIn, DateTimeKind.Utc) : null,
         CheckOutUtc = row.CheckOutUtc is DateTime checkOut ? DateTime.SpecifyKind(checkOut, DateTimeKind.Utc) : null
     };
@@ -284,13 +376,15 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
 
         if (checkType == "IN")
         {
-            if (shift.CheckInUtc is not null) return "Ca đã có lượt chấm công vào.";
+            if (shift.CheckInUtc is not null && (shift.CheckInStatus != "Late" || shift.CheckInAdjusted))
+                return "Lượt vào đã hợp lệ hoặc đã được giải trình.";
             if (TimeOnly.FromDateTime(local) >= shift.EndTime || shift.CheckOutUtc < proposedUtc)
                 return "Giờ vào phải trước khi ca kết thúc và không được sau giờ ra.";
         }
         else
         {
-            if (shift.CheckOutUtc is not null) return "Ca đã có lượt chấm công ra.";
+            if (shift.CheckOutUtc is not null && (shift.CheckOutStatus != "EarlyLeave" || shift.CheckOutAdjusted))
+                return "Lượt ra đã hợp lệ hoặc đã được giải trình.";
             if (shift.CheckInUtc is null || shift.CheckInUtc > proposedUtc)
                 return "Ca phải có giờ vào và giờ ra đề nghị không được trước giờ vào.";
         }
@@ -303,7 +397,8 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
     private ObjectResult ConflictDetail(string detail) => Problem(statusCode: 409, detail: detail);
 
     private sealed record ExplanationShift(long EmployeeId, DateOnly WorkDate, TimeOnly StartTime, TimeOnly EndTime,
-        int LateGrace, int EarlyGrace, DateTime? CheckInUtc, DateTime? CheckOutUtc, bool IsOnLeave);
+        int LateGrace, int EarlyGrace, DateTime? CheckInUtc, DateTime? CheckOutUtc, bool IsOnLeave,
+        string? CheckInStatus, string? CheckOutStatus, bool CheckInAdjusted, bool CheckOutAdjusted);
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -312,6 +407,7 @@ public sealed class ExplanationInput
     [Range(typeof(long), "1", "9223372036854775807")] public long AssignmentId { get; init; }
     [Required, AllowedValues("IN", "OUT")] public string CheckType { get; init; } = "";
     [Required] public TimeOnly? RequestedTime { get; init; }
+    public TimeOnly? RequestedOutTime { get; init; }
     [Required, StringLength(500)] public string Reason { get; init; } = "";
     [Required, StringLength(2796204)] public string EvidenceBase64 { get; init; } = "";
 }
@@ -326,5 +422,5 @@ public sealed class ExplanationQuery
 
 public sealed record ExplanationItem(long Id, string RequestCode, long EmployeeId,
     string EmployeeCode, string EmployeeName, string? DepartmentName, string? ReviewerName, long AssignmentId, DateOnly WorkDate, string? ShiftName,
-    TimeOnly? StartTime, TimeOnly? EndTime, string CheckType, DateTime RequestedUtc,
+    TimeOnly? StartTime, TimeOnly? EndTime, string CheckType, DateTime RequestedUtc, DateTime? RequestedOutUtc,
     string Reason, string Status, string? RejectReason, DateTime? CheckInUtc, DateTime? CheckOutUtc);
