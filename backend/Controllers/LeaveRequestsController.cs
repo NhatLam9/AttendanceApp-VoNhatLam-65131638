@@ -16,12 +16,18 @@ namespace AttendanceApp.Controllers;
 public sealed class LeaveRequestsController(AttendanceDbContext db) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<EmployeeLeaveRequest>>> List(CancellationToken ct)
+    public async Task<ActionResult<IReadOnlyList<EmployeeLeaveRequest>>> List([FromQuery] RequestHistoryQuery query, CancellationToken ct)
     {
         if (!long.TryParse(User.FindFirst("sub")?.Value, out var employeeId) || employeeId <= 0)
             return Forbid();
 
-        return await OwnRequests(employeeId).OrderByDescending(row => row.Id).ToListAsync(ct);
+        var rows = OwnRequests(employeeId);
+        if (query.Status is { } status) rows = rows.Where(row => row.Status == status);
+        if (query.From is { } from) rows = rows.Where(row => row.ToDate >= from);
+        if (query.To is { } to) rows = rows.Where(row => row.FromDate <= to);
+        if (query.Keyword?.Trim() is { Length: > 0 } keyword)
+            rows = rows.Where(row => row.RequestCode.Contains(keyword));
+        return await rows.OrderByDescending(row => row.Id).ToListAsync(ct);
     }
 
     private IQueryable<EmployeeLeaveRequest> OwnRequests(long employeeId) =>

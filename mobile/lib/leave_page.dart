@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:share_plus/share_plus.dart';
 
 import 'attendance_api.dart';
 import 'attendance_format.dart';
+import 'request_history_controls.dart';
 
 String _dateLabel(String date) => date.split('-').reversed.join('/');
 String _isoDate(DateTime date) => date.toIso8601String().split('T').first;
@@ -22,6 +22,16 @@ class _LeavePageState extends State<LeavePage> {
   DateTime? _from;
   DateTime? _to;
   List<LeaveRequest> _requests = [];
+  RequestHistoryFilter _filter = const RequestHistoryFilter();
+
+  void _filterHistory(RequestHistoryFilter filter) {
+    if (_busy) return;
+    setState(() {
+      _filter = filter;
+      _requests = [];
+    });
+    _load(refreshBalance: false);
+  }
   LeaveBalance? _balance;
   String? _balanceError;
   int _balanceGeneration = 0;
@@ -101,17 +111,17 @@ class _LeavePageState extends State<LeavePage> {
     return true;
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool refreshBalance = true}) async {
     if (_busy) return;
     setState(() {
       _loading = true;
       _listError = null;
     });
     try {
-      final requests = await widget.session.leaveRequests();
+      final requests = await widget.session.leaveRequests(filter: _filter);
       if (mounted) {
         setState(() => _requests = requests);
-        await _loadBalance();
+        if (refreshBalance) await _loadBalance();
       }
     } on ApiFailure catch (error) {
       if (mounted && !_sessionExpired(error)) {
@@ -163,6 +173,7 @@ class _LeavePageState extends State<LeavePage> {
       _submitting = true;
       _submitError = null;
     });
+    var refreshHistory = false;
     try {
       final request = await widget.session.submitLeave(
         _isoDate(from),
@@ -170,11 +181,11 @@ class _LeavePageState extends State<LeavePage> {
         _reason.text.trim(),
       );
       if (!mounted) return;
+      refreshHistory = !_filter.isEmpty;
       setState(() {
-        _requests = [
-          request,
-          ..._requests.where((item) => item.id != request.id),
-        ];
+        if (!refreshHistory) {
+          _requests = [request, ..._requests.where((item) => item.id != request.id)];
+        }
         _from = null;
         _to = null;
         _reason.clear();
@@ -189,6 +200,7 @@ class _LeavePageState extends State<LeavePage> {
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
+    if (mounted && refreshHistory) await _load(refreshBalance: false);
   }
 
   Future<void> _downloadPdf(LeaveRequest leave, Rect? origin) async {
@@ -199,14 +211,7 @@ class _LeavePageState extends State<LeavePage> {
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
 
       final filename = 'don-nghi-phep-${leave.id}.pdf';
-      await SharePlus.instance.share(
-        ShareParams(
-          files: [XFile.fromData(bytes, mimeType: 'application/pdf')],
-          fileNameOverrides: [filename],
-          subject: 'Đơn nghỉ phép ${leave.code}',
-          sharePositionOrigin: origin,
-        ),
-      );
+      await shareRequestPdf(bytes, filename, 'Đơn nghỉ phép ${leave.code}', origin);
     } catch (error) {
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       if (error is ApiFailure && _sessionExpired(error)) return;
@@ -222,34 +227,7 @@ class _LeavePageState extends State<LeavePage> {
 
   Future<void> _cancelLeave(LeaveRequest leave) async {
     if (_busy || leave.status != 'Pending') return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        final colors = Theme.of(dialogContext).colorScheme;
-        return AlertDialog(
-          icon: Icon(Icons.warning_amber_rounded, color: colors.error),
-          title: const Text('Hủy đơn nghỉ phép?'),
-          content: Text(
-            'Đơn ${leave.code} sẽ chuyển sang Đã hủy và không thể duyệt. '
-            'Bạn có thể gửi đơn mới nếu vẫn cần nghỉ phép.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Quay lại'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: colors.error,
-                foregroundColor: colors.onError,
-              ),
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Xác nhận hủy'),
-            ),
-          ],
-        );
-      },
-    );
+    final confirmed = await confirmRequestCancellation(context, 'Hủy đơn nghỉ phép?', leave.code);
     if (!mounted || confirmed != true || _busy) return;
 
     setState(() => _cancelRequestId = leave.id);
@@ -260,7 +238,8 @@ class _LeavePageState extends State<LeavePage> {
       setState(() {
         _requests = [
           for (final request in _requests)
-            request.id == cancelled.id ? cancelled : request,
+            if (request.id != cancelled.id) request
+            else if (_filter.status == null) cancelled,
         ];
       });
       _showNotice('Đã hủy đơn ${cancelled.code}.');
@@ -365,13 +344,14 @@ class _LeavePageState extends State<LeavePage> {
               ),
               const SizedBox(height: 24),
               Text('Đơn đã gửi', style: theme.textTheme.titleMedium),
+              RequestHistoryControls(filter: _filter, onChanged: busy ? null : _filterHistory),
               if (_loading) const LinearProgressIndicator(),
               if (_listError case final String message)
                 Text(message, style: TextStyle(color: theme.colorScheme.error)),
               if (!_loading && _listError == null && _requests.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Text('Bạn chưa có đơn nghỉ phép.'),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Text(_filter.isEmpty ? 'Bạn chưa có đơn nghỉ phép.' : 'Không tìm thấy đơn phù hợp.'),
                 ),
               for (final request in _requests)
                 _LeaveCard(
@@ -440,14 +420,7 @@ class _LeaveCard extends StatelessWidget {
                     key: ValueKey('leave-pdf-${request.id}'),
                     onPressed: onDownload == null
                         ? null
-                        : () {
-                            final render = buttonContext.findRenderObject();
-                            final origin = render is RenderBox && render.hasSize
-                                ? render.localToGlobal(Offset.zero) &
-                                      render.size
-                                : null;
-                            onDownload!(origin);
-                          },
+                        : () => onDownload!(requestButtonOrigin(buttonContext)),
                     icon: downloading
                         ? const SizedBox.square(
                             dimension: 16,

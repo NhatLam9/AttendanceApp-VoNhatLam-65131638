@@ -1,3 +1,5 @@
+using System.Globalization;
+using QRCoder;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
@@ -5,6 +7,12 @@ using QuestPDF.Infrastructure;
 namespace AttendanceApp.Reports;
 
 internal sealed record RequestTemplateData(string Code, string Name, bool DeductLeave);
+
+internal sealed record ExplanationPdfData(string RequestCode, string EmployeeCode, string EmployeeName,
+    string? DepartmentName, string? PositionName, string? Phone, string? Email, DateOnly WorkDate,
+    string? ShiftName, TimeOnly? StartTime, TimeOnly? EndTime, string? LocationName, string CheckType,
+    DateTime RequestedUtc, DateTime? RequestedOutUtc, string Reason, string Status, string? RejectReason,
+    DateTime CreatedUtc, bool DeductLeave, bool HasEvidence, DateTime? CheckInUtc, DateTime? CheckOutUtc);
 
 internal static class RequestTemplatePdf
 {
@@ -14,7 +22,17 @@ internal static class RequestTemplatePdf
         [("Người làm đơn", "(Ký và ghi rõ họ tên)"), ("Quản lý trực tiếp", "(Ý kiến, ngày và chữ ký)"),
             ("Người có thẩm quyền", "(Kết quả, ngày và chữ ký)")];
 
-    public static byte[] Render(RequestTemplateData template)
+    public static byte[] Render(RequestTemplateData template) => Render(template, null, null);
+
+    public static byte[] RenderExplanation(ExplanationPdfData request)
+    {
+        using var qrData = QRCodeGenerator.GenerateQrCode(request.RequestCode, QRCodeGenerator.ECCLevel.M);
+        using var qr = new SvgQRCode(qrData);
+        return Render(new RequestTemplateData("EXPLAIN", "Giải trình chấm công", request.DeductLeave),
+            request, qr.GetGraphic(4));
+    }
+
+    private static byte[] Render(RequestTemplateData template, ExplanationPdfData? request, string? qr)
     {
         var code = template.Code.ToUpperInvariant();
         var explanation = code == "EXPLAIN";
@@ -50,7 +68,9 @@ internal static class RequestTemplatePdf
                         header.Item().PaddingTop(4).AlignCenter().Text("Độc lập – Tự do – Hạnh phúc").Bold();
                         header.Item().PaddingTop(3).AlignCenter().Width(132).LineHorizontal(0.6f).LineColor(Ink);
                         header.Item().PaddingTop(8).AlignCenter()
-                            .Text("………………, ngày …… tháng …… năm 20……").Italic();
+                            .Text(request is null ? "………………, ngày …… tháng …… năm 20……"
+                                : $"Ngày lập đơn: {Vietnam(request.CreatedUtc).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}")
+                            .Italic();
                     });
                 });
                 form.Item().PaddingTop(5).Column(heading =>
@@ -60,6 +80,22 @@ internal static class RequestTemplatePdf
                         .Text($"Mã loại đơn: {template.Code} · Trừ quỹ phép: {(template.DeductLeave ? "Có" : "Không")}")
                         .Italic().FontColor(Rule);
                 });
+                if (request is not null && qr is not null)
+                {
+                    form.Item().Row(row =>
+                    {
+                        row.RelativeItem().AlignMiddle().Column(info =>
+                        {
+                            info.Item().Text($"Mã đơn: {request.RequestCode}").Bold();
+                            info.Item().Text($"Trạng thái: {StatusLabel(request.Status)}");
+                        });
+                        row.ConstantItem(92).AlignCenter().Column(marker =>
+                        {
+                            marker.Item().AlignCenter().Width(60).Height(60).Svg(qr);
+                            marker.Item().AlignCenter().Text("QR đối chiếu mã đơn").FontSize(8);
+                        });
+                    });
+                }
                 form.Item().Text(text =>
                 {
                     text.Span("Kính gửi: ").Bold();
@@ -68,18 +104,34 @@ internal static class RequestTemplatePdf
                 form.Item().Row(row =>
                 {
                     row.Spacing(18);
-                    Field(row.RelativeItem(3), "Họ và tên:");
-                    Field(row.RelativeItem(2), "Mã NV:");
+                    Field(row.RelativeItem(3), "Họ và tên:", request?.EmployeeName);
+                    Field(row.RelativeItem(2), "Mã NV:", request?.EmployeeCode);
                 });
                 form.Item().Row(row =>
                 {
                     row.Spacing(18);
-                    Field(row.RelativeItem(3), "Phòng ban:");
-                    Field(row.RelativeItem(2), "Chức vụ:");
+                    Field(row.RelativeItem(3), "Phòng ban:", request is null ? null : ValueOrDash(request.DepartmentName));
+                    Field(row.RelativeItem(2), "Chức vụ:", request is null ? null : ValueOrDash(request.PositionName));
                 });
-                Field(form.Item(), "Thông tin liên hệ (SĐT / Email):");
+                Field(form.Item(), "Thông tin liên hệ (SĐT / Email):", request is null ? null
+                    : ValueOrDash(string.Join(" · ", new[] { request.Phone, request.Email }.Where(value => !string.IsNullOrWhiteSpace(value)))));
 
-                if (explanation)
+                if (request is not null)
+                {
+                    var day = request.WorkDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+                    var shiftHours = request.StartTime is TimeOnly start && request.EndTime is TimeOnly end
+                        ? $"{start.ToString("HH:mm", CultureInfo.InvariantCulture)}–{end.ToString("HH:mm", CultureInfo.InvariantCulture)}" : "—";
+                    var direction = request.CheckType == "OUT" ? "Ra ca"
+                        : request.RequestedOutUtc.HasValue ? "Vào ca và ra ca" : "Vào ca";
+                    var proposed = $"{(request.CheckType == "OUT" ? "OUT" : "IN")} {Punch(request.RequestedUtc)}";
+                    if (request.RequestedOutUtc is DateTime outUtc) proposed += $" · OUT {Punch(outUtc)}";
+                    Field(form.Item(), "Ngày và ca cần giải trình:", $"{day} · {ValueOrDash(request.ShiftName)} · {shiftHours}");
+                    Field(form.Item(), "Điểm chấm công:", ValueOrDash(request.LocationName));
+                    Field(form.Item(), "Lượt cần điều chỉnh:", direction);
+                    Field(form.Item(), "Giờ đã ghi nhận (hiện tại):", $"IN: {Punch(request.CheckInUtc)} · OUT: {Punch(request.CheckOutUtc)}");
+                    Field(form.Item(), "Giờ đề nghị xác nhận thực tế:", proposed);
+                }
+                else if (explanation)
                 {
                     form.Item().Text(text =>
                     {
@@ -116,13 +168,24 @@ internal static class RequestTemplatePdf
                 }
 
                 form.Item().Text(explanation ? "Diễn biến và lý do giải trình:" : "Nội dung đề nghị và lý do:").Bold();
-                form.Item().Column(lines =>
+                if (request is null)
                 {
-                    for (var line = 0; line < 3; line++)
-                        lines.Item().Height(20).BorderBottom(0.5f).BorderColor(Rule);
-                });
-                Field(form.Item(), explanation ? "Ảnh minh chứng kèm theo (bắt buộc khi gửi trên ứng dụng):"
-                    : "Tài liệu kèm theo (nếu có):");
+                    form.Item().Column(lines =>
+                    {
+                        for (var line = 0; line < 3; line++)
+                            lines.Item().Height(20).BorderBottom(0.5f).BorderColor(Rule);
+                    });
+                    Field(form.Item(), explanation ? "Ảnh minh chứng kèm theo (bắt buộc khi gửi trên ứng dụng):"
+                        : "Tài liệu kèm theo (nếu có):");
+                }
+                else
+                {
+                    form.Item().Text(request.Reason);
+                    Field(form.Item(), "Ảnh minh chứng kèm theo:",
+                        request.HasEvidence ? "Đã đính kèm trong hồ sơ điện tử" : "Chưa có ảnh trong hồ sơ");
+                    if (!string.IsNullOrWhiteSpace(request.RejectReason))
+                        Field(form.Item(), "Lý do từ chối:", request.RejectReason);
+                }
                 form.Item().PaddingTop(5)
                     .Text("Tôi xác nhận thông tin đã cung cấp là đúng và kính đề nghị xem xét, giải quyết.").Italic();
                 form.Item().ShowEntire().PaddingTop(7).Row(row =>
@@ -139,7 +202,7 @@ internal static class RequestTemplatePdf
 
             page.Footer().Row(row =>
             {
-                row.RelativeItem().Text($"Mẫu {title.ToLowerInvariant()} ({template.Code})").FontColor(Rule).FontSize(8);
+                row.RelativeItem().Text(request is null ? $"Mẫu {title.ToLowerInvariant()} ({template.Code})" : $"{title} · {request.RequestCode}").FontColor(Rule).FontSize(8);
                 row.AutoItem().Text(text =>
                 {
                     text.DefaultTextStyle(style => style.FontSize(8).FontColor(Rule));
@@ -152,12 +215,32 @@ internal static class RequestTemplatePdf
         })).GeneratePdf();
     }
 
-    private static void Field(IContainer container, string label) => container.Row(row =>
+    private static void Field(IContainer container, string label, string? value = null) => container.Row(row =>
     {
         row.Spacing(6);
         row.AutoItem().Text(label).Bold();
-        row.RelativeItem().Height(13).BorderBottom(0.5f).BorderColor(Rule);
+        if (value is null)
+            row.RelativeItem().Height(13).BorderBottom(0.5f).BorderColor(Rule);
+        else
+            row.RelativeItem().Text(value);
     });
+
+    private static string ValueOrDash(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value;
+
+    private static DateTime Vietnam(DateTime utc) => utc.AddHours(7);
+
+    private static string Punch(DateTime? utc) => utc is DateTime value
+        ? Vietnam(value).ToString("HH:mm", CultureInfo.InvariantCulture)
+        : "Chưa ghi nhận";
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "Pending" => "Chờ duyệt",
+        "Approved" => "Đã duyệt",
+        "Rejected" => "Từ chối",
+        "Cancelled" => "Đã hủy",
+        _ => status
+    };
 
     private static void Checkbox(IContainer container, string caption) => container.Row(row =>
     {

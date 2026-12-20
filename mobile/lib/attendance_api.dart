@@ -147,6 +147,24 @@ class AttendanceToday {
   final List<AttendanceShift> shifts;
 }
 
+class RequestHistoryFilter {
+  const RequestHistoryFilter({this.keyword = '', this.status, this.from, this.to});
+
+  final String keyword;
+  final String? status;
+  final String? from;
+  final String? to;
+
+  bool get isEmpty => keyword.isEmpty && status == null && from == null && to == null;
+
+  Map<String, String> get query => {
+    if (keyword.isNotEmpty) 'keyword': keyword,
+    'status': ?status,
+    'from': ?from,
+    'to': ?to,
+  };
+}
+
 class LeaveRequest {
   LeaveRequest.fromJson(Map<String, dynamic> json, {String? submittedReason})
     : id = json['id'] as int,
@@ -288,7 +306,7 @@ class AttendanceApi {
         );
       }
       if (method == 'POST' &&
-          path.startsWith('$_leavePath/') &&
+          (path.startsWith('$_leavePath/') || path.startsWith('$_explanationPath/')) &&
           path.endsWith('/cancel')) {
         throw const ApiFailure(
           'Chưa nhận được xác nhận hủy đơn. Hãy tải lại danh sách để kiểm tra.',
@@ -310,6 +328,7 @@ class AttendanceApi {
     }
     if ((path.startsWith('/api/me/attendance') ||
             path == _explanationPath ||
+            path.startsWith('$_explanationPath/') ||
             path == _leavePath ||
             path.startsWith('$_leavePath/')) &&
         const {400, 404, 409, 422}.contains(response.statusCode)) {
@@ -547,13 +566,17 @@ class AttendanceApi {
     },
   );
 
-  Future<ExplanationPageData> explanations(String access, int page) async =>
+  Future<ExplanationPageData> explanations(
+    String access,
+    int page, {
+    RequestHistoryFilter filter = const RequestHistoryFilter(),
+  }) async =>
       _decode(
         await _request(
           'GET',
           _explanationPath,
           access: access,
-          query: {'page': '$page'},
+          query: {'page': '$page', ...filter.query},
         ),
         (json) {
           final data = json as Map<String, dynamic>;
@@ -618,10 +641,16 @@ class AttendanceApi {
     (json) => AttendancePunch.fromJson(json as Map<String, dynamic>),
   );
 
-  Future<Uint8List> downloadLeavePdf(String access, int requestId) async {
+  Future<Uint8List> downloadLeavePdf(String access, int requestId) =>
+      _downloadRequestPdf(access, '$_leavePath/$requestId/pdf');
+
+  Future<Uint8List> downloadExplanationPdf(String access, int requestId) =>
+      _downloadRequestPdf(access, '$_explanationPath/$requestId/pdf');
+
+  Future<Uint8List> _downloadRequestPdf(String access, String path) async {
     final response = await _request(
       'GET',
-      '$_leavePath/$requestId/pdf',
+      path,
       access: access,
       accept: 'application/pdf, application/problem+json',
     );
@@ -641,8 +670,17 @@ class AttendanceApi {
         (json) => LeaveRequest.fromJson(json as Map<String, dynamic>),
       );
 
-  Future<List<LeaveRequest>> leaveRequests(String access) async => _decode(
-    await _request('GET', _leavePath, access: access),
+  Future<ExplanationRequest> cancelExplanation(String access, int requestId) async =>
+      _decode(
+        await _request('POST', '$_explanationPath/$requestId/cancel', access: access),
+        (json) => ExplanationRequest.fromJson(json as Map<String, dynamic>),
+      );
+
+  Future<List<LeaveRequest>> leaveRequests(
+    String access, {
+    RequestHistoryFilter filter = const RequestHistoryFilter(),
+  }) async => _decode(
+    await _request('GET', _leavePath, access: access, query: filter.isEmpty ? null : filter.query),
     (json) => (json as List<dynamic>)
         .map((row) => LeaveRequest.fromJson(row as Map<String, dynamic>))
         .toList(),
@@ -753,8 +791,10 @@ class AttendanceSession {
   Future<LeaveBalance> leaveBalance(int year) =>
       _authorized((access) => api.leaveBalance(access, year));
 
-  Future<ExplanationPageData> explanations(int page) =>
-      _authorized((access) => api.explanations(access, page));
+  Future<ExplanationPageData> explanations(
+    int page, {
+    RequestHistoryFilter filter = const RequestHistoryFilter(),
+  }) => _authorized((access) => api.explanations(access, page, filter: filter));
 
   Future<ExplanationRequest> submitExplanation(
     int assignmentId,
@@ -800,7 +840,15 @@ class AttendanceSession {
   Future<LeaveRequest> cancelLeave(int requestId) =>
       _authorized((access) => api.cancelLeave(access, requestId));
 
-  Future<List<LeaveRequest>> leaveRequests() => _authorized(api.leaveRequests);
+  Future<Uint8List> downloadExplanationPdf(int requestId) =>
+      _authorized((access) => api.downloadExplanationPdf(access, requestId));
+
+  Future<ExplanationRequest> cancelExplanation(int requestId) =>
+      _authorized((access) => api.cancelExplanation(access, requestId));
+
+  Future<List<LeaveRequest>> leaveRequests({
+    RequestHistoryFilter filter = const RequestHistoryFilter(),
+  }) => _authorized((access) => api.leaveRequests(access, filter: filter));
 
   Future<LeaveRequest> submitLeave(String from, String to, String reason) =>
       _authorized((access) => api.submitLeave(access, from, to, reason));

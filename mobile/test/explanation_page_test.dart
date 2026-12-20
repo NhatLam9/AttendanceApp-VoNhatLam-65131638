@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:attendance_mobile/attendance_api.dart';
 import 'package:attendance_mobile/attendance_history_page.dart';
+import 'package:attendance_mobile/explanation_page.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -106,4 +107,76 @@ void main() {
     expect(posts, 1);
     expect(accepted.code, 'GT-91');
   });
+
+  testWidgets('filters explanations and confirms cancellation without hiding the PDF', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final row = {
+      'id': 91,
+      'requestCode': 'GT-91',
+      'workDate': '2026-01-15',
+      'shiftName': 'Ca hành chính',
+      'checkType': 'IN',
+      'requestedUtc': '2026-01-15T01:00:00Z',
+      'reason': 'Quên chấm công',
+      'status': 'Pending',
+    };
+    var cancels = 0;
+    final queries = <Map<String, String>>[];
+    http.Response response(Object data, [int status = 200]) => http.Response(
+      jsonEncode(data), status, headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+    final client = MockClient((request) async {
+      switch (request.url.path) {
+        case '/api/auth/login':
+          return response({'accessToken': 'access', 'refreshToken': 'refresh'});
+        case '/api/auth/me':
+          return response({'username': 'nv01', 'role': 'EMPLOYEE'});
+        case '/api/me/explanations':
+          expect(request.headers['Authorization'], 'Bearer access');
+          queries.add(request.url.queryParameters);
+          return response({'items': [row], 'total': 1});
+        case '/api/me/explanations/91/cancel':
+          expect(request.headers['Authorization'], 'Bearer access');
+          expect(request.method, 'POST');
+          expect(request.body, isEmpty);
+          cancels++;
+          row['status'] = 'Cancelled';
+          return response(row);
+        case '/api/me/explanations/91/pdf':
+          expect(request.headers['Accept'], contains('application/pdf'));
+          expect(request.headers['Authorization'], 'Bearer access');
+          return http.Response('%PDF-1.7', 200, headers: {'content-type': 'application/pdf'});
+        default:
+          fail('Unexpected request: ${request.method} ${request.url.path}');
+      }
+    });
+    addTearDown(client.close);
+    final session = AttendanceSession(AttendanceApi(client: client, endpoint: 'https://attendance.test'));
+    await session.signIn('nv01', 'demo-password');
+    await tester.pumpWidget(MaterialApp(home: ExplanationPage(session: session)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lọc đơn đã gửi'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'GT-91');
+    await tester.tap(find.text('Áp dụng'));
+    await tester.pumpAndSettle();
+    expect(queries.last, {'page': '1', 'keyword': 'GT-91'});
+
+    final cancelButton = find.byKey(const ValueKey('explanation-cancel-91'));
+    await tester.tap(cancelButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Quay lại'));
+    await tester.pumpAndSettle();
+    expect(cancels, 0);
+    await tester.tap(cancelButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xác nhận hủy'));
+    await tester.pumpAndSettle();
+    expect(cancels, 1);
+    expect(find.text('GT-91 · Đã hủy'), findsOneWidget);
+    expect(cancelButton, findsNothing);
+    expect(find.byKey(const ValueKey('explanation-pdf-91')), findsOneWidget);
+    expect(ascii.decode(await session.downloadExplanationPdf(91)), '%PDF-1.7');
+  });
+
 }

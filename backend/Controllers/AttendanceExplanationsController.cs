@@ -3,6 +3,7 @@ using System.Data;
 using System.Text.Json.Serialization;
 using AttendanceApp.Data;
 using AttendanceApp.Rules;
+using AttendanceApp.Reports;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
@@ -25,6 +26,85 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
     {
         if (!TryEmployee(out var employeeId)) return Forbid();
         return await List(query, employeeId, 0, ct);
+    }
+
+    [Authorize(Roles = "EMPLOYEE")]
+    [HttpGet("{id:long:min(1)}/pdf")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> DownloadPdf(long id, CancellationToken ct)
+    {
+        if (!TryEmployee(out var employeeId)) return Forbid();
+
+        var request = await db.Database.SqlQuery<ExplanationPdfData>($"""
+            SELECT r.request_code AS RequestCode, e.employee_code AS EmployeeCode, e.full_name AS EmployeeName,
+                   d.department_name AS DepartmentName, p.position_name AS PositionName,
+                   e.phone AS Phone, e.email AS Email, r.from_date AS WorkDate,
+                   s.shift_name AS ShiftName, s.start_time AS StartTime, s.end_time AS EndTime,
+                   l.location_name AS LocationName, r.explain_check_type AS CheckType,
+                   r.explain_check_time_utc AS RequestedUtc, r.explain_out_time_utc AS RequestedOutUtc,
+                   r.reason AS Reason, r.status AS Status, r.reject_reason AS RejectReason,
+                   r.created_date AS CreatedUtc, t.deduct_leave AS DeductLeave,
+                   CAST(CASE WHEN r.explain_evidence_bytes IS NULL THEN 0 ELSE 1 END AS bit) AS HasEvidence,
+                   punches.CheckInUtc, punches.CheckOutUtc
+            FROM dbo.requests AS r
+            JOIN dbo.request_types AS t ON t.id = r.request_type_id
+            JOIN dbo.employees AS e ON e.id = r.employee_id
+            LEFT JOIN dbo.departments AS d ON d.id = e.department_id
+            LEFT JOIN dbo.positions AS p ON p.id = e.position_id
+            LEFT JOIN dbo.shift_assignments AS a ON a.id = r.shift_assignment_id
+            LEFT JOIN dbo.shifts AS s ON s.id = a.shift_id
+            LEFT JOIN dbo.work_locations AS l ON l.id = a.work_location_id
+            OUTER APPLY (
+                SELECT MIN(CASE WHEN x.check_type = 'IN' THEN x.check_time END) AS CheckInUtc,
+                       MIN(CASE WHEN x.check_type = 'OUT' THEN x.check_time END) AS CheckOutUtc
+                FROM dbo.attendance_logs AS x
+                WHERE x.shift_assignment_id = r.shift_assignment_id AND x.employee_id = r.employee_id AND x.deleted = 0
+            ) AS punches
+            WHERE r.id = {id} AND r.employee_id = {employeeId} AND r.deleted = 0 AND t.type_code = N'EXPLAIN'
+              AND r.explain_check_type IS NOT NULL AND r.explain_check_time_utc IS NOT NULL
+            """).SingleOrDefaultAsync(ct);
+
+        if (request is null) return MissingRequest();
+        return File(RequestTemplatePdf.RenderExplanation(request), "application/pdf", $"don-giai-trinh-{id}.pdf");
+    }
+
+    [Authorize(Roles = "EMPLOYEE")]
+    [HttpPost("{id:long:min(1)}/cancel")]
+    public async Task<ActionResult<ExplanationItem>> Cancel(long id, CancellationToken ct)
+    {
+        if (!TryEmployee(out var employeeId)) return Forbid();
+
+        try
+        {
+            var owned = Items(employeeId, 0).Where(row => row.Id == id);
+            var assignmentId = await owned.Select(row => (long?)row.AssignmentId).SingleOrDefaultAsync(ct);
+            if (assignmentId is null) return MissingRequest();
+
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            // Take the assignment lock before changing the request, as in approval.
+            await LockShift(assignmentId.Value, employeeId, 0, ct);
+            var request = await owned.SingleOrDefaultAsync(ct);
+            if (request is null) return MissingRequest();
+            if (request.Status != "Pending")
+                return ConflictDetail("Chỉ có thể hủy đơn giải trình đang chờ duyệt.");
+
+            var before = await db.AuditSnapshotAsync(AuditedTable.Requests, id, ct);
+            var updated = await db.Database.ExecuteSqlAsync($"""
+                UPDATE dbo.requests
+                SET status = 'Cancelled', updated_user = {employeeId}, updated_date = SYSUTCDATETIME()
+                WHERE id = {id} AND employee_id = {employeeId} AND deleted = 0 AND status = 'Pending'
+                """, ct);
+            if (updated != 1) return Changed();
+
+            var after = await db.AuditSnapshotAsync(AuditedTable.Requests, id, ct);
+            await db.WriteAuditAsync(HttpContext, employeeId, "CANCEL", AuditedTable.Requests, id, before, after, ct);
+            await transaction.CommitAsync(ct);
+            return AsUtc(request with { Status = "Cancelled" });
+        }
+        catch (SqlException error) when (error.Number is 1205 or 1222)
+        {
+            return Changed();
+        }
     }
 
     [Authorize(Roles = "EMPLOYEE")]
@@ -67,10 +147,14 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
         ExplanationQuery query, long employeeId, long departmentId, CancellationToken ct)
     {
         var rows = Items(employeeId, departmentId);
+        if (query.From is { } from) rows = rows.Where(row => row.WorkDate >= from);
+        if (query.To is { } to) rows = rows.Where(row => row.WorkDate <= to);
         if (query.Status is { } status) rows = rows.Where(row => row.Status == status);
         if (query.Keyword?.Trim() is { Length: > 0 } keyword)
-            rows = rows.Where(row => row.EmployeeCode.Contains(keyword) || row.EmployeeName.Contains(keyword)
-                || row.RequestCode.Contains(keyword));
+            rows = employeeId > 0
+                ? rows.Where(row => row.RequestCode.Contains(keyword))
+                : rows.Where(row => row.EmployeeCode.Contains(keyword) || row.EmployeeName.Contains(keyword)
+                    || row.RequestCode.Contains(keyword));
         var total = await rows.CountAsync(ct);
         var offset = ((long)query.Page - 1) * query.PageSize;
         var page = offset >= total ? [] : await rows.OrderByDescending(row => row.Id)
@@ -413,12 +497,10 @@ public sealed class ExplanationInput
     [Required, StringLength(2796204)] public string EvidenceBase64 { get; init; } = "";
 }
 
-public sealed class ExplanationQuery
+public sealed class ExplanationQuery : RequestHistoryQuery
 {
     [Range(1, int.MaxValue)] public int Page { get; init; } = 1;
     [Range(1, 100)] public int PageSize { get; init; } = 20;
-    [StringLength(150)] public string? Keyword { get; init; }
-    [AllowedValues("Pending", "Approved", "Rejected", "Cancelled", null)] public string? Status { get; init; }
 }
 
 public sealed record ExplanationItem(long Id, string RequestCode, long EmployeeId,

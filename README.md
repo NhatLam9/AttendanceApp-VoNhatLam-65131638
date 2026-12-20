@@ -69,6 +69,12 @@ Chạy các bản cập nhật SQL Server từ `database/06_attendance_explanati
 
 Giải trình áp dụng cho ca đã kết thúc. Nếu cần giải trình cả lượt vào và lượt ra của cùng ca, nhập cả hai giờ và đính kèm một ảnh trong cùng đơn. Ngày và giờ đề nghị theo giờ Việt Nam.
 
+## Theo dõi đơn đã gửi trên Flutter
+
+Trong **Đơn từ**, chọn **Đơn nghỉ phép** hoặc **Đơn giải trình** rồi dùng **Lọc đơn đã gửi** để tìm theo mã đơn, trạng thái và khoảng ngày áp dụng. Đơn đang **Chờ duyệt** có nút **Hủy đơn**. Hủy đơn giải trình giữ đơn trong lịch sử và cho phép gửi lại giải trình cho ca đó nếu ca vẫn đủ điều kiện. Nếu người duyệt đã xử lý trước, ứng dụng tải lại trạng thái mới.
+
+Mỗi đơn giải trình đã gửi có nút **Tải PDF**. Tệp dùng mẫu A4, điền thông tin nhân viên, ca, giờ đề nghị, lý do và trạng thái. Mã QR chứa mã đơn để đối chiếu trong Web Admin. Chỉ chủ đơn có thể tải tệp.
+
 ## Xuất PDF đơn nghỉ phép
 
 Trên Flutter, vào **Trang chủ → Đơn nghỉ phép → Đơn đã gửi**, chọn **Tải PDF** ở đơn cần lưu. Hệ điều hành mở bảng chia sẻ để lưu tệp hoặc gửi đi. Tệp hiển thị trạng thái hiện tại, thời gian nghỉ, lý do và kết quả xử lý nếu đã có. QR trong PDF chứa mã đơn để tra cứu nội bộ.
