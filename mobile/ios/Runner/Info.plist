@@ -34,6 +34,8 @@
 	<string>Quét mã QR tại điểm chấm công.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Xác định bạn đang trong khu vực chấm công khi chấm công vào hoặc ra.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Chọn ảnh minh chứng để đính kèm vào đơn giải trình chấm công.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
