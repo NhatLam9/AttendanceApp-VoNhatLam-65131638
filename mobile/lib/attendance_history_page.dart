@@ -11,6 +11,34 @@ DateTime _currentMonth() {
   return DateTime.utc(now.year, now.month);
 }
 
+enum _HistoryStatus {
+  all('Tất cả trạng thái'),
+  onTime('Đúng giờ'),
+  late('Đi trễ'),
+  earlyLeave('Về sớm'),
+  absent('Vắng'),
+  missing('Thiếu IN/OUT'),
+  onLeave('Nghỉ phép');
+
+  const _HistoryStatus(this.label);
+
+  final String label;
+}
+
+bool _hasCompletedPunches(AttendanceHistoryShift entry) {
+  final checkIn = entry.checkIn;
+  final checkOut = entry.checkOut;
+  return checkIn != null &&
+      checkOut != null &&
+      checkIn.checkTime.isBefore(checkOut.checkTime);
+}
+
+bool _isEnded(AttendanceHistoryShift entry, DateTime now) {
+  final shift = entry.shift;
+  final end = DateTime.tryParse('${shift.date}T${shift.end}+07:00');
+  return end != null && !end.isAfter(now);
+}
+
 class AttendanceHistoryPage extends StatefulWidget {
   const AttendanceHistoryPage({super.key, required this.session});
 
@@ -22,10 +50,13 @@ class AttendanceHistoryPage extends StatefulWidget {
 
 class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
   DateTime _month = _currentMonth();
-  List<AttendanceHistoryShift> _history = [];
+  List<AttendanceHistoryShift>? _history;
+  LeaveBalance? _balance;
   bool _loading = false;
   bool _includeMissing = false;
+  _HistoryStatus _status = _HistoryStatus.all;
   String? _error;
+  bool _balanceFailed = false;
 
   @override
   void initState() {
@@ -35,29 +66,70 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
 
   Future<void> _load() async {
     if (_loading) return;
+    final month = _month;
     setState(() {
       _loading = true;
       _error = null;
-      _history = [];
+      _history = null;
+      _balance = null;
+      _balanceFailed = false;
     });
 
     try {
-      final history = await widget.session.attendanceHistory(
-        _month.year,
-        _month.month,
-        includeMissing: _includeMissing,
-      );
-      if (mounted) setState(() => _history = history);
-    } on ApiFailure catch (error) {
-      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
-      if (error.status == 401) {
-        Navigator.of(context).pop(true);
-      } else {
+      try {
+        final history = await widget.session.attendanceHistory(
+          month.year,
+          month.month,
+          includeMissing: true,
+        );
+        if (!mounted) return;
+        setState(() => _history = history);
+      } on ApiFailure catch (error) {
+        if (!mounted || _sessionExpired(error)) return;
         setState(() => _error = error.message);
+      }
+
+      // The session rotates refresh tokens, so finish the first request before
+      // making the second authenticated request.
+      try {
+        final balance = await widget.session.leaveBalance(month.year);
+        if (mounted) setState(() => _balance = balance);
+      } on ApiFailure catch (error) {
+        if (!mounted || _sessionExpired(error)) return;
+        setState(() => _balanceFailed = true);
       }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  bool _sessionExpired(ApiFailure error) {
+    if (error.status != 401) return false;
+    if (ModalRoute.of(context)?.isCurrent == true) {
+      Navigator.of(context).pop(true);
+    }
+    return true;
+  }
+
+  bool _matchesStatus(AttendanceHistoryShift entry, DateTime now) {
+    final hasIn = entry.checkIn != null;
+    final hasOut = entry.checkOut != null;
+    if (_status == _HistoryStatus.all) {
+      return _includeMissing || entry.shift.isOnLeave || hasIn || hasOut;
+    }
+    if (entry.shift.isOnLeave) return _status == _HistoryStatus.onLeave;
+
+    return switch (_status) {
+      _HistoryStatus.onTime =>
+        _hasCompletedPunches(entry) &&
+            entry.checkIn?.status == 'OnTime' &&
+            entry.checkOut?.status == 'OnTime',
+      _HistoryStatus.late => entry.checkIn?.status == 'Late',
+      _HistoryStatus.earlyLeave => entry.checkOut?.status == 'EarlyLeave',
+      _HistoryStatus.absent => !hasIn && !hasOut && _isEnded(entry, now),
+      _HistoryStatus.missing => hasIn != hasOut && _isEnded(entry, now),
+      _HistoryStatus.all || _HistoryStatus.onLeave => false,
+    };
   }
 
   void _changeMonth(int step) {
@@ -72,20 +144,90 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
         builder: (_) => ExplanationPage(session: widget.session, entry: entry),
       ),
     );
-    if (mounted && expired == true) Navigator.of(context).pop(true);
+    if (!mounted) return;
+    if (expired == true) {
+      Navigator.of(context).pop(true);
+    } else {
+      await _load();
+    }
   }
 
-  bool _canExplain(AttendanceHistoryShift entry) => canExplainShift(entry);
+  Widget _summary(BuildContext context) {
+    final history = _history;
+    final balance = _balance;
+    final (workedDays, lateMinutes) = history == null
+        ? (null, null)
+        : _attendanceTotals(history);
+    var leaveValue = _balanceFailed ? 'Lỗi tải' : '—';
+    if (balance != null) {
+      final remaining = balance.remaining
+          .toString()
+          .replaceFirst(RegExp(r'\.0$'), '')
+          .replaceAll('.', ',');
+      leaveValue = balance.allocated ? '$remaining ngày' : 'Chưa cấp';
+    }
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _metric(
+              context,
+              'Công thực tế',
+              workedDays == null ? '—' : '$workedDays ngày',
+            ),
+            _metric(
+              context,
+              'Tổng đi trễ',
+              lateMinutes == null ? '—' : '$lateMinutes phút',
+            ),
+            _metric(context, 'Quỹ phép còn lại ${_month.year}', leaveValue),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _metric(BuildContext context, String label, String value) => Expanded(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 4),
+          Text(value, style: Theme.of(context).textTheme.titleMedium),
+        ],
+      ),
+    ),
+  );
+
+  (int, int) _attendanceTotals(List<AttendanceHistoryShift> history) {
+    final workedDays = <String>{};
+    var lateMinutes = 0;
+    for (final entry in history) {
+      if (entry.shift.isOnLeave) continue;
+      if (_hasCompletedPunches(entry)) workedDays.add(entry.shift.date);
+      final checkIn = entry.checkIn;
+      if (checkIn?.status == 'Late') lateMinutes += checkIn!.lateMinutes;
+    }
+    return (workedDays.length, lateMinutes);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final now = DateTime.now();
+    final rows =
+        _history?.where((entry) => _matchesStatus(entry, now)).toList() ?? [];
     return Scaffold(
       appBar: AppBar(
         title: const Text('Lịch sử chấm công'),
         actions: [
           IconButton(
-            onPressed: () => _explanations(),
+            onPressed: _loading ? null : () => _explanations(),
             tooltip: 'Đơn giải trình',
             icon: const Icon(Icons.assignment_outlined),
           ),
@@ -127,16 +269,6 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
                 ],
               ),
             ),
-            FilterChip(
-              label: const Text('Hiện ca chưa chấm công'),
-              selected: _includeMissing,
-              onSelected: _loading
-                  ? null
-                  : (value) {
-                      _includeMissing = value;
-                      _load();
-                    },
-            ),
             if (_loading) const LinearProgressIndicator(),
             Expanded(
               child: RefreshIndicator(
@@ -144,9 +276,50 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
                 child: ListView.builder(
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                  itemCount: _history.isEmpty ? 1 : _history.length,
+                  itemCount: rows.isEmpty ? 2 : rows.length + 1,
                   itemBuilder: (context, index) {
-                    if (_loading) return const SizedBox.shrink();
+                    if (index == 0) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _summary(context),
+                          DropdownButtonFormField<_HistoryStatus>(
+                            initialValue: _status,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Trạng thái chấm công',
+                            ),
+                            items: [
+                              for (final status in _HistoryStatus.values)
+                                DropdownMenuItem(
+                                  value: status,
+                                  child: Text(status.label),
+                                ),
+                            ],
+                            onChanged: _loading
+                                ? null
+                                : (status) {
+                                    if (status != null) {
+                                      setState(() => _status = status);
+                                    }
+                                  },
+                          ),
+                          if (_status == _HistoryStatus.all)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: FilterChip(
+                                label: const Text('Hiện ca chưa chấm công'),
+                                selected: _includeMissing,
+                                onSelected: _loading
+                                    ? null
+                                    : (value) => setState(
+                                        () => _includeMissing = value,
+                                      ),
+                              ),
+                            ),
+                        ],
+                      );
+                    }
                     if (_error case final String message) {
                       return Column(
                         children: [
@@ -155,25 +328,28 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
                             style: TextStyle(color: theme.colorScheme.error),
                           ),
                           TextButton(
-                            onPressed: _load,
+                            onPressed: _loading ? null : _load,
                             child: const Text('Thử lại'),
                           ),
                         ],
                       );
                     }
-                    if (_history.isEmpty) {
-                      return const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 32),
+                    if (rows.isEmpty) {
+                      if (_loading) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 32),
                         child: Text(
-                          'Chưa có lượt chấm công hoặc ca nghỉ phép trong tháng này.',
+                          _status == _HistoryStatus.all
+                              ? 'Chưa có lượt chấm công hoặc ca nghỉ phép trong tháng này.'
+                              : 'Không có ca phù hợp với trạng thái đã chọn.',
                           textAlign: TextAlign.center,
                         ),
                       );
                     }
-                    final entry = _history[index];
+                    final entry = rows[index - 1];
                     final showDate =
-                        index == 0 ||
-                        entry.shift.date != _history[index - 1].shift.date;
+                        index == 1 ||
+                        entry.shift.date != rows[index - 2].shift.date;
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -187,7 +363,7 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
                           ),
                         _HistoryCard(
                           entry: entry,
-                          onExplain: _canExplain(entry)
+                          onExplain: !_loading && canExplainShift(entry)
                               ? () => _explanations(entry)
                               : null,
                         ),

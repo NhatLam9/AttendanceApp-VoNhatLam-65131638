@@ -111,7 +111,8 @@ void main() {
               (item) => item.url.path == '/api/me/attendance/history',
             );
             final query = request.url.queryParameters;
-            expect(query.keys.toSet(), {'year', 'month'});
+            expect(query.keys.toSet(), {'year', 'month', 'includeMissing'});
+            expect(query['includeMissing'], 'true');
             if (history.length > 1) {
               final first = history.first.url.queryParameters;
               final previous = DateTime(
@@ -121,6 +122,7 @@ void main() {
               expect(query, {
                 'year': '${previous.year}',
                 'month': '${previous.month}',
+                'includeMissing': 'true',
               });
               return jsonResponse([]);
             }

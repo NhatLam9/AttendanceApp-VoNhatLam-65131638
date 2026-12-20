@@ -42,6 +42,10 @@ void main() {
                 'isOnLeave': false,
               },
           ]);
+        case '/api/me/leave-balance':
+          return response({'year': int.parse(request.url.queryParameters['year']!),
+            'allocated': false, 'totalDays': 0, 'usedDays': 0, 'pendingDays': 0,
+            'remainingDays': 0, 'availableDays': 0});
         case '/api/me/explanations':
           expect(request.headers['Authorization'], 'Bearer access');
           if (request.method == 'GET') {
@@ -84,11 +88,12 @@ void main() {
       MaterialApp(home: AttendanceHistoryPage(session: session)),
     );
     await tester.pumpAndSettle();
-    expect(showMissing, isFalse);
+    expect(showMissing, isTrue);
+    expect(find.text('Ca hành chính'), findsNothing);
 
     await tester.tap(find.text('Hiện ca chưa chấm công'));
     await tester.pumpAndSettle();
-    expect(showMissing, isTrue);
+    expect(find.text('Ca hành chính'), findsOneWidget);
     await tester.tap(find.text('Giải trình ca này'));
     await tester.pumpAndSettle();
     expect(find.text('Lượt cần giải trình: IN và OUT'), findsOneWidget);
