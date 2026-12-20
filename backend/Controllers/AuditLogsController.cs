@@ -24,6 +24,7 @@ public sealed class AuditLogsController(AttendanceDbContext db) : ControllerBase
         ["shifts"] = Fields("shift_code shift_name start_time end_time late_grace_min early_leave_grace_min"),
         ["work_locations"] = Fields("location_name address latitude longitude radius_m"),
         ["shift_assignments"] = Fields("employee_id shift_id work_location_id work_date"),
+        ["attendance_logs"] = Fields("check_type check_time status late_minutes method source_request_id"),
         ["requests"] = Fields("request_code employee_id request_type_id shift_assignment_id from_date to_date leave_days status approver_employee_id approved_date")
     };
 

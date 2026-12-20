@@ -61,7 +61,7 @@ Trên Flutter, vào **Trang chủ → Đơn nghỉ phép → Đơn đã gửi**.
 
 ## Giải trình chấm công và bù công
 
-Chạy các bản cập nhật SQL Server từ `database/06_attendance_explanations.sql` đến `database/10_review_notifications_and_adjustments.sql` theo thứ tự. Bản `07_explanation_evidence.sql` tạo nơi lưu ảnh minh chứng. Trong thư mục `mobile`, chạy `flutter pub get` để cài các gói đã khai báo, rồi khởi động lại app. Trong danh mục **Loại đơn**, cần loại `EXPLAIN` đang hoạt động.
+Chạy các bản cập nhật SQL Server từ `database/06_attendance_explanations.sql` đến `database/10_review_notifications_and_adjustments.sql` theo thứ tự. Bản `07_explanation_evidence.sql` lưu ảnh trong `requests`. Bản `10_review_notifications_and_adjustments.sql` ghi lịch sử sửa lượt chấm công vào `audit_logs`. Với cơ sở dữ liệu đã chạy phiên bản cũ của hai bản này, sao lưu trước rồi dừng backend, chạy lại `07` và `10` để chuyển dữ liệu hiện có. Khởi động backend phiên bản mới sau khi cả hai script hoàn tất. Trong thư mục `mobile`, chạy `flutter pub get` để cài các gói đã khai báo, rồi khởi động lại app. Trong danh mục **Loại đơn**, cần loại `EXPLAIN` đang hoạt động.
 
 1. Trên Flutter, vào **Trang chủ → Lịch sử**. Bật **Hiện ca chưa chấm công** nếu ca chưa có lượt nào. Chọn **Giải trình ca này**, nhập giờ, lý do và chọn ảnh minh chứng JPG/PNG tối đa 2 MB cho lượt còn thiếu.
 2. Trên Web Admin, vào **Đơn giải trình** để xem giờ đề nghị, ca, các lượt đã ghi và ảnh minh chứng. Có thể duyệt và bù công hoặc từ chối kèm lý do.

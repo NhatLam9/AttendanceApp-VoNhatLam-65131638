@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AttendanceApp.Data;
 
-internal enum AuditedTable { Employees, Departments, Positions, RequestTypes, Shifts, WorkLocations, ShiftAssignments, Requests }
+internal enum AuditedTable { Employees, Departments, Positions, RequestTypes, Shifts, WorkLocations, ShiftAssignments, Requests, AttendanceLogs }
 
 internal static class AuditTrail
 {
@@ -17,6 +17,7 @@ internal static class AuditTrail
         AuditedTable.WorkLocations => ("work_locations", "location_name, address, latitude, longitude, radius_m"),
         AuditedTable.ShiftAssignments => ("shift_assignments", "employee_id, shift_id, work_location_id, work_date"),
         AuditedTable.Requests => ("requests", "request_code, employee_id, request_type_id, shift_assignment_id, from_date, to_date, leave_days, status, approver_employee_id, approved_date"),
+        AuditedTable.AttendanceLogs => ("attendance_logs", "check_type, check_time, status, late_minutes, method, source_request_id"),
         _ => throw new ArgumentOutOfRangeException(nameof(table))
     };
 
