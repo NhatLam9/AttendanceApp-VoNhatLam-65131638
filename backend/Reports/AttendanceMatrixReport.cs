@@ -38,7 +38,7 @@ internal sealed class AttendanceMatrixReport
             .ToArray();
     }
 
-    public byte[] Excel()
+    public byte[] Excel(MonthlyAttendanceReport? monthlySummary)
     {
         using var workbook = new XLWorkbook();
         var sheet = workbook.AddWorksheet("Lịch sử IN-OUT");
@@ -103,10 +103,31 @@ internal sealed class AttendanceMatrixReport
         sheet.Columns(4, columnCount).Width = 19;
         sheet.SheetView.Freeze(4, EmployeeHeadings.Length);
 
+        monthlySummary?.AddWorksheet(workbook);
+
         using var stream = new MemoryStream();
         workbook.SaveAs(stream);
         return stream.ToArray();
     }
+
+    public MonthlyAttendanceReport MonthlySummary(string department)
+    {
+        var totals = employees.Select(employee =>
+        {
+            var days = employee.ShiftsByDay.Values;
+            return new MonthlyAttendanceRow(
+                employee.Number, employee.Code, employee.Name, days.Count,
+                days.Count(day => day.Any(WorkedShift)), days.Count(day => day.Any(shift => shift.IsOnLeave)),
+                days.SelectMany(day => day)
+                    .Where(shift => !shift.IsOnLeave && shift.CheckIn?.Status == "Late")
+                    .Sum(shift => (long)shift.CheckIn!.LateMinutes));
+        }).ToArray();
+        return new MonthlyAttendanceReport(period, department, DateOnly.FromDateTime(localNow), totals);
+    }
+
+    private static bool WorkedShift(AdminAttendanceShift shift) => !shift.IsOnLeave
+        && shift.CheckIn is { } checkIn && shift.CheckOut is { } checkOut
+        && checkIn.CheckTime < checkOut.CheckTime;
 
     public byte[] Pdf() => Document.Create(document =>
     {

@@ -133,7 +133,7 @@ export default function AttendanceHistoryPage({ accessToken }: { accessToken: st
           <Typography.Text type="secondary">Theo dõi và quản lý lịch sử chấm công</Typography.Text>
         </div>
         <Space wrap>
-          <Button type="primary" onClick={() => setShowReport(true)}>Báo cáo tuần/tháng</Button>
+          <Button type="primary" onClick={() => setShowReport(true)}>Báo cáo chấm công</Button>
           <Segmented<'list' | 'week'>
             aria-label="Chế độ xem lịch sử"
             value={view}

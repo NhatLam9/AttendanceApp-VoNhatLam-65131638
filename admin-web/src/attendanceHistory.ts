@@ -59,13 +59,17 @@ export async function downloadAttendanceReport(token: string, query: AttendanceH
 
 export async function downloadAttendanceMatrix(
   token: string, period: AttendanceReportPeriod, date: string, keyword: string, range: DateRange, format: AttendanceReportFormat,
+  summary = false,
 ) {
   const params = new URLSearchParams({ period, date })
   if (keyword) params.set('keyword', keyword)
+  if (summary) params.set('summary', 'true')
   const response = await request(`attendance-history/matrix/${format}?${params}`, {
     headers: { Authorization: `Bearer ${token}` },
   })
-  saveAttendanceFile(await response.blob(), `lich-su-in-out-${range.from}-${range.to}.${format}`)
+  const fileName = summary ? `tong-hop-cong-thang-${range.from.slice(0, 7)}.pdf`
+    : `lich-su-in-out-${range.from}-${range.to}.${format}`
+  saveAttendanceFile(await response.blob(), fileName)
 }
 
 function saveAttendanceFile(blob: Blob, filename: string) {

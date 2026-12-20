@@ -57,11 +57,25 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
             Keyword = query.Keyword
         }, scope, ct);
         var matrix = new AttendanceMatrixReport(rows, from, to, DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)));
+        var monthlySummary = query.Period == "month" && (query.Summary || format == "xlsx")
+            ? matrix.MonthlySummary(await ReportDepartment(scope, ct))
+            : null;
+        if (format == "pdf" && monthlySummary is not null)
+            return File(monthlySummary.Pdf(), "application/pdf", $"tong-hop-cong-thang-{from:yyyy-MM}.pdf");
+
         var fileName = $"lich-su-in-out-{from:yyyy-MM-dd}-{to:yyyy-MM-dd}.{format}";
         return format == "pdf"
             ? File(matrix.Pdf(), "application/pdf", fileName)
-            : File(matrix.Excel(),
+            : File(matrix.Excel(monthlySummary),
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+    }
+
+    private async Task<string> ReportDepartment(AssignmentScope scope, CancellationToken ct)
+    {
+        if (scope.DepartmentId == 0) return "Tất cả";
+        return await db.Database.SqlQuery<string>($"""
+            SELECT department_name AS [Value] FROM dbo.departments WHERE id = {scope.DepartmentId}
+            """).SingleOrDefaultAsync(ct) ?? "Phòng ban được phân quyền";
     }
 
     private async Task<IReadOnlyList<AdminAttendanceShift>> Load(
@@ -149,6 +163,7 @@ public sealed class AttendanceMatrixQuery : IValidatableObject
 {
     [Required] public DateOnly? Date { get; init; }
     [AllowedValues("week", "month")] public string Period { get; init; } = "week";
+    public bool Summary { get; init; }
     [StringLength(150)] public string? Keyword { get; init; }
 
     internal (DateOnly From, DateOnly To) GetRange()

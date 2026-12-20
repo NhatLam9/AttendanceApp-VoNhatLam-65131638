@@ -54,6 +54,16 @@ export async function getCatalog(kind: CatalogKind, token: string, query: Catalo
   return response.json()
 }
 
+export async function getRequestTemplate(token: string, id: number, signal: AbortSignal): Promise<Blob> {
+  const response = await request(`request-types/${id}/template.pdf`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/pdf' },
+    signal,
+  })
+  const file = await response.blob()
+  if (file.type !== 'application/pdf') throw new Error('Expected a PDF template')
+  return file
+}
+
 export async function saveCatalogEntry(kind: CatalogKind, token: string, input: CatalogInput, id?: number) {
   await request(id === undefined ? kind : `${kind}/${id}`, {
     method: id === undefined ? 'POST' : 'PUT',

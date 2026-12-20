@@ -213,7 +213,7 @@ function CatalogTable({ kind, accessToken, onDetails }: {
         }} />
       {qrLocation && <WorkLocationQrDialog id={qrLocation.id} name={qrLocation.name} token={accessToken}
         onClose={() => setQrLocation(undefined)} />}
-      {template && <RequestTemplateDialog entry={template} onClose={() => setTemplate(undefined)} />}
+      {template && <RequestTemplateDialog key={template.id} entry={template} accessToken={accessToken} onClose={() => setTemplate(undefined)} />}
       {action && <CatalogEntryDialog kind={kind} accessToken={accessToken} action={action}
         onCancel={() => setAction(undefined)} onSaved={saved} />}
     </Card>

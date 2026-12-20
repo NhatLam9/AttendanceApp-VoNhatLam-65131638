@@ -25,17 +25,18 @@ export default function AttendanceReportDialog({ token, selectedWeek, initialKey
     return today >= selectedWeek && today <= addDays(selectedWeek, 6) ? today : selectedWeek
   })
   const [keyword, setKeyword] = useState(initialKeyword)
-  const [loading, setLoading] = useState<AttendanceReportFormat>()
+  const [loading, setLoading] = useState<AttendanceReportFormat | 'summary'>()
   const [error, setError] = useState('')
   const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= '1900-01-01' && date <= '9998-12-31'
   const range = validDate ? periodRange(period, date) : undefined
 
-  async function download(format: AttendanceReportFormat) {
+  async function download(output: AttendanceReportFormat | 'summary') {
     if (!range || loading) return
     setError('')
-    setLoading(format)
+    setLoading(output)
     try {
-      await downloadAttendanceMatrix(token, period, date, keyword.trim(), range, format)
+      await downloadAttendanceMatrix(token, period, date, keyword.trim(), range,
+        output === 'summary' ? 'pdf' : output, output === 'summary')
     } catch {
       setError('Không tải được báo cáo. Kiểm tra kỳ báo cáo hoặc đăng nhập lại nếu phiên đã hết hạn.')
     } finally {
@@ -43,7 +44,7 @@ export default function AttendanceReportDialog({ token, selectedWeek, initialKey
     }
   }
 
-  return <Modal open title="Báo cáo lịch sử chấm công IN/OUT" onCancel={onClose} footer={null}>
+  return <Modal open title="Báo cáo chấm công" onCancel={onClose} footer={null}>
     <Form layout="vertical">
       <Form.Item label="Kỳ báo cáo">
         <Segmented<AttendanceReportPeriod> aria-label="Kỳ báo cáo" value={period}
@@ -69,12 +70,17 @@ export default function AttendanceReportDialog({ token, selectedWeek, initialKey
         <Tag color="gold">Nghỉ phép đã duyệt</Tag>
         <Tag color="red">Ca đã kết thúc, thiếu IN/OUT</Tag>
       </Space>
+      {period === 'month' && <Typography.Text type="secondary">
+        Tệp Excel có thêm bảng Tổng hợp công tháng theo nhân viên.
+      </Typography.Text>}
       {error && <Alert type="error" title={error} showIcon role="alert" />}
       <Space wrap>
         <Button type="primary" disabled={!range || Boolean(loading)} loading={loading === 'xlsx'}
           onClick={() => { void download('xlsx') }}>Tải Excel</Button>
+        {period === 'month' && <Button disabled={!range || Boolean(loading)} loading={loading === 'summary'}
+          onClick={() => { void download('summary') }}>Tải PDF tổng hợp</Button>}
         <Button disabled={!range || Boolean(loading)} loading={loading === 'pdf'}
-          onClick={() => { void download('pdf') }}>Tải PDF</Button>
+          onClick={() => { void download('pdf') }}>{period === 'month' ? 'Tải PDF IN/OUT' : 'Tải PDF'}</Button>
       </Space>
     </Space>
   </Modal>

@@ -215,35 +215,14 @@ body {
 .assignment-week-slot[aria-pressed='true'] { background: #dceeff; border-color: #1677ff; }
 .assignment-week-slot:focus-visible { outline: 2px solid #1677ff; outline-offset: 2px; }
 
-.request-template-note { color: #526375; }
-
-.request-template-document {
-  padding: clamp(16px, 4vw, 32px);
+.request-template-preview {
+  display: block;
+  width: 100%;
+  height: min(68vh, 760px);
   border: 1px solid #dfe6ec;
   border-radius: 8px;
-  color: #172c3a;
-  background: #fff;
+  background: #f5f7fa;
 }
-
-.request-template-header,
-.request-template-signatures {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 16px;
-  text-align: center;
-}
-
-.request-template-date { text-align: right; font-style: italic; }
-.request-template-document h2 { text-align: center; text-transform: uppercase; }
-.request-template-fields {
-  display: grid;
-  grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr);
-  gap: 8px 12px;
-}
-.request-template-fields dt { font-weight: 600; }
-.request-template-fields dd { margin: 0; }
-.request-template-signatures { margin-top: 24px; }
 
 .attendance-history-filters {
   max-width: 640px;
