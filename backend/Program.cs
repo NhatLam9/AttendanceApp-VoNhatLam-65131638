@@ -24,6 +24,7 @@ builder.Services.AddSingleton<LoginAttemptTracker>();
 builder.Services.AddSingleton<PasswordEmailQueue>();
 builder.Services.AddSingleton<PasswordEmailSender>();
 builder.Services.AddHostedService<PasswordEmailWorker>();
+builder.Services.AddHostedService<ShiftReminderWorker>();
 
 builder.Services.AddRateLimiter(options =>
 {

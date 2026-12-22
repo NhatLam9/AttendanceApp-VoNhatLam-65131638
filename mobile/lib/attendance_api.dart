@@ -220,13 +220,15 @@ class ReviewNotification {
       content = json['content'] as String,
       created = DateTime.parse(json['createdUtc'] as String),
       isRead = json['isRead'] == true,
-      requestCode = json['requestCode'] as String?;
+      requestCode = json['requestCode'] as String?,
+      isShiftReminder = json['refType'] == 'shift-reminder';
   final int id;
   final String title;
   final String content;
   final DateTime created;
   final bool isRead;
   final String? requestCode;
+  final bool isShiftReminder;
 }
 
 typedef ReviewNotificationPage = ({

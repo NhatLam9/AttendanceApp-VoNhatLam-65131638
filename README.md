@@ -117,6 +117,14 @@ Khi đơn nghỉ phép được duyệt hoặc từ chối, backend lưu thông 
 
 Tài liệu [cấu hình Firebase cho Android](https://firebase.google.com/docs/android/setup), [đăng ký Firebase Cloud Messaging](https://firebase.google.com/docs/cloud-messaging/flutter/get-started) và [cấu hình Firebase Admin SDK](https://firebase.google.com/docs/admin/setup).
 
+### Nhắc giờ vào ca (UC6)
+
+Chạy `database/12_shift_reminders.sql` sau các bản cập nhật trước, rồi khởi động lại backend. Bản cập nhật dùng bảng `notifications` hiện có, giữ nguyên 16 bảng và không thêm khóa ngoại.
+
+Backend tạo lời nhắc khoảng **15 phút trước giờ vào ca** theo giờ Việt Nam. Lời nhắc gồm tên ca và giờ bắt đầu, xuất hiện ở **Trang chủ → Thông báo**. Ca chưa bắt đầu được đối chiếu theo lịch phân ca hiện tại. Khi ca bị đổi giờ, hủy hoặc trùng ngày nghỉ phép đã duyệt, lời nhắc cũ được gỡ khỏi danh sách và không gửi tiếp. Ca đã chấm công vào không phát thêm lời nhắc. Thông báo đã được thiết bị nhận có thể vẫn còn trong khay hệ thống.
+
+Bật `--dart-define=ENABLE_FCM=true` và làm theo cấu hình Firebase ở trên để nhận thông báo khi app chạy nền. Nếu chỉ cần xem thông báo trong app và cập nhật chuông khi app đang mở, có thể chạy với `--dart-define=ENABLE_NOTICE_POLL=true`.
+
 ## Kiểm thử tự động
 
 Thư mục `backend.Tests` dùng xUnit cho các quy tắc không cần SQL Server: khoảng cách GPS, mã QR động, phân loại đi trễ/về sớm, khóa đăng nhập sai và kiểm tra dữ liệu đầu vào của chấm công, đơn nghỉ phép.

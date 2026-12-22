@@ -69,7 +69,7 @@ class _LeavePushState extends State<LeavePush> with WidgetsBindingObserver {
           context: context,
           builder: (dialogContext) => AlertDialog(
             icon: const Icon(Icons.notifications_active_outlined),
-            title: const Text('Đã xử lí'),
+            title: Text(latest.isShiftReminder ? latest.title : 'Đã xử lí'),
             content: Text([
               latest.content,
               if (latest.requestCode != null) 'Mã đơn: ${latest.requestCode}',
@@ -138,6 +138,7 @@ class _LeavePushState extends State<LeavePush> with WidgetsBindingObserver {
         switch (message.data['type']) {
           case 'leave-review':
           case 'explanation-review':
+          case 'shift-reminder':
             unawaited(_checkReview());
             break;
         }

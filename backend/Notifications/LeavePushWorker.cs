@@ -1,3 +1,4 @@
+using System.Globalization;
 using AttendanceApp.Data;
 using FirebaseAdmin.Messaging;
 using Microsoft.EntityFrameworkCore;
@@ -33,9 +34,12 @@ internal sealed class LeavePushWorker(IServiceScopeFactory scopes, FirebaseMessa
         var lease = Guid.NewGuid();
         var claimed = await db.Database.SqlQuery<PendingPush>($"""
             ;WITH candidate AS (
-                SELECT TOP (1) id, employee_id, ref_type, push_attempts, push_next_attempt, push_lease_id
+                SELECT TOP (1) id, employee_id, ref_type, title, shift_starts_utc,
+                       push_attempts, push_next_attempt, push_lease_id
                 FROM dbo.notifications WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
-                WHERE deleted = 0 AND ref_type IN ('leave-review', 'explanation-review') AND push_completed_date IS NULL
+                WHERE deleted = 0 AND push_completed_date IS NULL
+                  AND (ref_type IN ('leave-review', 'explanation-review')
+                    OR (ref_type = 'shift-reminder' AND shift_starts_utc > SYSUTCDATETIME()))
                   AND COALESCE(push_next_attempt, created_date) <= SYSUTCDATETIME()
                   AND created_date >= DATEADD(DAY, -1, SYSUTCDATETIME())
                 ORDER BY id
@@ -43,13 +47,18 @@ internal sealed class LeavePushWorker(IServiceScopeFactory scopes, FirebaseMessa
             UPDATE candidate SET push_lease_id = {lease},
                 push_attempts = push_attempts + 1, push_next_attempt = DATEADD(MINUTE, 5, SYSUTCDATETIME())
             OUTPUT INSERTED.id AS Id, INSERTED.employee_id AS EmployeeId, INSERTED.ref_type AS RefType,
-                   INSERTED.push_attempts AS Attempts
+                   INSERTED.push_attempts AS Attempts, INSERTED.title AS Title,
+                   INSERTED.shift_starts_utc AS ShiftStartsUtc
             """).ToListAsync(ct);
         var item = claimed.SingleOrDefault();
         if (item is null) return false;
-        var pushBody = item.RefType == "explanation-review"
-            ? "Đơn giải trình đã được xử lý. Mở ứng dụng để xem kết quả."
-            : "Đơn nghỉ phép đã được xử lý. Mở ứng dụng để xem kết quả.";
+        var pushBody = item.RefType switch
+        {
+            "explanation-review" => "Đơn giải trình đã được xử lý. Mở ứng dụng để xem kết quả.",
+            _ => "Đơn nghỉ phép đã được xử lý. Mở ứng dụng để xem kết quả."
+        };
+        var pushTitle = item.ShiftStartsUtc.HasValue ? item.Title : PushTitle;
+        var tag = item.ShiftStartsUtc.HasValue ? $"shift-{item.Id}" : $"leave-{item.Id}";
 
         var devices = await db.Database.SqlQuery<Device>($"""
             SELECT d.id AS Id, d.fcm_token AS Fid, d.updated_date AS UpdatedDate
@@ -70,15 +79,44 @@ internal sealed class LeavePushWorker(IServiceScopeFactory scopes, FirebaseMessa
         sendTimeout.CancelAfter(TimeSpan.FromSeconds(40));
         foreach (var device in devices)
         {
+            var body = pushBody;
+            TimeSpan? timeToLive = null;
+            var apnsHeaders = new Dictionary<string, string> { ["apns-collapse-id"] = tag };
+            if (item.ShiftStartsUtc is { } start)
+            {
+                // Recheck after claiming so changes made in Web Admin take effect before delivery.
+                var currentBody = await db.Database.SqlQuery<string>($"""
+                    SELECT s.notice_content AS Value
+                    FROM dbo.notifications AS n
+                    JOIN dbo.shift_reminder_schedule AS s ON s.assignment_id = n.ref_id
+                        AND s.employee_id = n.employee_id AND s.starts_utc = n.shift_starts_utc
+                    WHERE n.id = {item.Id} AND n.deleted = 0 AND n.push_lease_id = {lease}
+                      AND s.starts_utc > SYSUTCDATETIME() AND s.checked_in = 0
+                    """).SingleOrDefaultAsync(ct);
+                var expires = new DateTimeOffset(DateTime.SpecifyKind(start, DateTimeKind.Utc));
+                timeToLive = expires - DateTimeOffset.UtcNow;
+                if (currentBody is null || timeToLive <= TimeSpan.Zero)
+                {
+                    retry = false;
+                    break;
+                }
+                body = currentBody;
+                apnsHeaders["apns-expiration"] = expires.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+            }
+
             try
             {
                 await messaging.SendAsync(new Message
                 {
                     Fid = device.Fid,
-                    Notification = new Notification { Title = PushTitle, Body = pushBody },
+                    Notification = new Notification { Title = pushTitle, Body = body },
                     Data = new Dictionary<string, string> { ["type"] = item.RefType },
-                    Android = new AndroidConfig { Notification = new AndroidNotification { Tag = $"leave-{item.Id}" } },
-                    Apns = new ApnsConfig { Headers = new Dictionary<string, string> { ["apns-collapse-id"] = $"leave-{item.Id}" } }
+                    Android = new AndroidConfig
+                    {
+                        Notification = new AndroidNotification { Tag = tag },
+                        TimeToLive = timeToLive
+                    },
+                    Apns = new ApnsConfig { Headers = apnsHeaders }
                 }, sendTimeout.Token);
                 logger.LogInformation("FCM đã tiếp nhận gửi thông báo {NotificationId}.", item.Id);
             }
@@ -117,5 +155,6 @@ internal sealed class LeavePushWorker(IServiceScopeFactory scopes, FirebaseMessa
     }
 
     private sealed record Device(long Id, string Fid, DateTime UpdatedDate);
-    private sealed record PendingPush(long Id, long EmployeeId, string RefType, int Attempts);
+    private sealed record PendingPush(long Id, long EmployeeId, string RefType, int Attempts,
+        string Title, DateTime? ShiftStartsUtc);
 }
