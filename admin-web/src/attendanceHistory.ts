@@ -59,11 +59,12 @@ export async function downloadAttendanceReport(token: string, query: AttendanceH
 
 export async function downloadAttendanceMatrix(
   token: string, period: AttendanceReportPeriod, date: string, keyword: string, range: DateRange, format: AttendanceReportFormat,
-  summary = false,
+  { summary = false, departmentId }: { summary?: boolean; departmentId?: number } = {},
 ) {
   const params = new URLSearchParams({ period, date })
   if (keyword) params.set('keyword', keyword)
   if (summary) params.set('summary', 'true')
+  if (departmentId !== undefined) params.set('departmentId', String(departmentId))
   const response = await request(`attendance-history/matrix/${format}?${params}`, {
     headers: { Authorization: `Bearer ${token}` },
   })

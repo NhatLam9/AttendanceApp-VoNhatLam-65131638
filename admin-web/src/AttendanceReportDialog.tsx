@@ -1,8 +1,11 @@
-import { useState } from 'react'
-import { Alert, Button, Form, Input, Modal, Segmented, Space, Tag, Typography } from 'antd'
+import { useEffect, useState } from 'react'
+import { Alert, Button, Form, Input, Modal, Segmented, Select, Space, Tag, Typography } from 'antd'
 import { downloadAttendanceMatrix } from './attendanceHistory'
 import type { AttendanceReportFormat, AttendanceReportPeriod } from './attendanceHistory'
-import { addDays, todayInVietnam, weekRange } from './shiftAssignments'
+import { addDays, listAssignmentOptions, todayInVietnam, weekRange } from './shiftAssignments'
+
+import type { AssignmentOptions } from './shiftAssignments'
+import { ApiError } from './api'
 
 function periodRange(period: AttendanceReportPeriod, date: string) {
   if (period === 'week') return weekRange(date)
@@ -25,20 +28,50 @@ export default function AttendanceReportDialog({ token, selectedWeek, initialKey
     return today >= selectedWeek && today <= addDays(selectedWeek, 6) ? today : selectedWeek
   })
   const [keyword, setKeyword] = useState(initialKeyword)
+  const [departmentId, setDepartmentId] = useState<number>()
+  const [optionsAttempt, setOptionsAttempt] = useState(0)
+  const [options, setOptions] = useState<{
+    token: string; attempt: number; departments?: AssignmentOptions['departments']; failed?: boolean
+  }>()
+  const currentOptions = options?.token === token && options.attempt === optionsAttempt ? options : undefined
+  const departments = currentOptions?.departments
+
+  useEffect(() => {
+    const controller = new AbortController()
+    listAssignmentOptions(token, controller.signal)
+      .then(({ departments }) => {
+        if (!controller.signal.aborted) setOptions({ token, attempt: optionsAttempt, departments })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setOptions({ token, attempt: optionsAttempt, failed: true })
+      })
+    return () => controller.abort()
+  }, [token, optionsAttempt])
+
   const [loading, setLoading] = useState<AttendanceReportFormat | 'summary'>()
   const [error, setError] = useState('')
   const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= '1900-01-01' && date <= '9998-12-31'
   const range = validDate ? periodRange(period, date) : undefined
 
+  const validDepartment = departmentId === undefined || departments?.some(({ id }) => id === departmentId)
+  const disabled = !range || Boolean(loading) || !departments || !validDepartment
+
   async function download(output: AttendanceReportFormat | 'summary') {
-    if (!range || loading) return
+    if (!range || disabled) return
     setError('')
     setLoading(output)
     try {
       await downloadAttendanceMatrix(token, period, date, keyword.trim(), range,
-        output === 'summary' ? 'pdf' : output, output === 'summary')
-    } catch {
-      setError('Không tải được báo cáo. Kiểm tra kỳ báo cáo hoặc đăng nhập lại nếu phiên đã hết hạn.')
+        output === 'summary' ? 'pdf' : output, { summary: output === 'summary', departmentId })
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 400) {
+        const problem: { detail?: string } | null = await failure.response.json().catch(() => null)
+        setError(problem?.detail ?? 'Kỳ báo cáo hoặc phòng ban đã chọn chưa hợp lệ.')
+      } else if (failure instanceof ApiError && failure.status === 403) {
+        setError('Tài khoản của bạn không có quyền xuất báo cáo cho phòng ban đã chọn.')
+      } else {
+        setError('Không tải được báo cáo. Kiểm tra kỳ báo cáo hoặc đăng nhập lại nếu phiên đã hết hạn.')
+      }
     } finally {
       setLoading(undefined)
     }
@@ -59,6 +92,19 @@ export default function AttendanceReportDialog({ token, selectedWeek, initialKey
             setDate(value && period === 'month' ? `${value}-01` : value)
           }} />
       </Form.Item>
+      <Form.Item label="Phòng ban" htmlFor="report-department">
+        <Select<number> id="report-department" aria-label="Phòng ban" allowClear
+          placeholder="Tất cả phòng ban được phép"
+          disabled={!departments || Boolean(loading)} loading={!currentOptions}
+          value={departmentId} onChange={(value) => { setDepartmentId(value); setError('') }}
+          options={departments?.map(({ id, name }) => ({ value: id, label: name }))}
+          showSearch={{ optionFilterProp: 'label' }} />
+      </Form.Item>
+      {currentOptions?.failed && <Alert type="error" showIcon
+        title="Không tải được danh sách phòng ban."
+        action={<Button size="small" onClick={() => setOptionsAttempt((attempt) => attempt + 1)}>Thử lại</Button>} />}
+      {departments && !validDepartment && <Alert type="warning" showIcon
+        title="Phòng ban đã chọn không còn trong danh sách. Vui lòng chọn lại." />}
       <Form.Item label="Nhân viên" htmlFor="report-keyword">
         <Input id="report-keyword" value={keyword} onChange={(event) => setKeyword(event.target.value)}
           allowClear maxLength={150} placeholder="Mã hoặc họ tên. Để trống để lấy tất cả." />
@@ -75,11 +121,11 @@ export default function AttendanceReportDialog({ token, selectedWeek, initialKey
       </Typography.Text>}
       {error && <Alert type="error" title={error} showIcon role="alert" />}
       <Space wrap>
-        <Button type="primary" disabled={!range || Boolean(loading)} loading={loading === 'xlsx'}
+        <Button type="primary" disabled={disabled} loading={loading === 'xlsx'}
           onClick={() => { void download('xlsx') }}>Tải Excel</Button>
-        {period === 'month' && <Button disabled={!range || Boolean(loading)} loading={loading === 'summary'}
+        {period === 'month' && <Button disabled={disabled} loading={loading === 'summary'}
           onClick={() => { void download('summary') }}>Tải PDF tổng hợp</Button>}
-        <Button disabled={!range || Boolean(loading)} loading={loading === 'pdf'}
+        <Button disabled={disabled} loading={loading === 'pdf'}
           onClick={() => { void download('pdf') }}>{period === 'month' ? 'Tải PDF IN/OUT' : 'Tải PDF'}</Button>
       </Space>
     </Space>

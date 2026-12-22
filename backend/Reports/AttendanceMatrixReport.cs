@@ -24,9 +24,11 @@ internal sealed class AttendanceMatrixReport
     private readonly DateOnly[] dates;
     private readonly DateTime localNow;
     private readonly string period;
+    private readonly string? department;
 
-    public AttendanceMatrixReport(IReadOnlyList<AdminAttendanceShift> rows, DateOnly from, DateOnly to, DateTimeOffset now)
+    public AttendanceMatrixReport(IReadOnlyList<AdminAttendanceShift> rows, DateOnly from, DateOnly to, DateTimeOffset now, string? department)
     {
+        this.department = department;
         localNow = now.DateTime;
         period = $"{Date(from)} – {Date(to)} · Giờ Việt Nam";
         dates = Enumerable.Range(0, to.DayNumber - from.DayNumber + 1).Select(from.AddDays).ToArray();
@@ -47,7 +49,13 @@ internal sealed class AttendanceMatrixReport
         sheet.Cell(1, 1).Style.Font.Bold = true;
         sheet.Cell(1, 1).Style.Font.FontSize = 16;
         sheet.Row(1).Height = 24;
-        sheet.Range(2, 1, 2, columnCount).Merge().FirstCell().Value = period;
+        var periodRow = sheet.Range(2, 1, 2, columnCount).Merge();
+        periodRow.FirstCell().Value = department is null ? period : $"{period} · Phòng ban: {department}";
+        if (department is not null)
+        {
+            periodRow.Style.Alignment.WrapText = true;
+            sheet.Row(2).Height = 30;
+        }
         sheet.Range(3, 1, 3, columnCount).Merge().FirstCell().Value = Legend;
         sheet.Row(4).Height = 31;
         var column = 1;
@@ -142,6 +150,7 @@ internal sealed class AttendanceMatrixReport
                 {
                     column.Item().Text(Title).Bold().FontSize(16);
                     column.Item().Text(period);
+                    if (department is not null) column.Item().Text($"Phòng ban: {department}");
                     column.Item().Text($"Cột ngày {Date(slice[0])} – {Date(slice[^1])}");
                     column.Item().Text(Legend).FontSize(8);
                 });

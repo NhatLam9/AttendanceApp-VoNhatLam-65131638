@@ -19,7 +19,7 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
         var scope = await AssignmentScope.ResolveAsync(db, User, ct);
         if (scope is null) return Forbid();
 
-        return Ok(await Load(query, scope, ct));
+        return Ok(await Load(query, scope.DepartmentId, ct));
     }
 
     [HttpGet("export/{format}")]
@@ -30,7 +30,7 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
         var scope = await AssignmentScope.ResolveAsync(db, User, ct);
         if (scope is null) return Forbid();
 
-        var rows = await Load(query, scope, ct);
+        var rows = await Load(query, scope.DepartmentId, ct);
         var from = query.From.GetValueOrDefault();
         var to = query.To.GetValueOrDefault();
         var fileName = $"cham-cong-{from:yyyy-MM-dd}-{to:yyyy-MM-dd}.{format}";
@@ -48,6 +48,17 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
         var scope = await AssignmentScope.ResolveAsync(db, User, ct);
         if (scope is null) return Forbid();
 
+        if (query.DepartmentId is long requestedDepartment &&
+            scope.DepartmentId != 0 && requestedDepartment != scope.DepartmentId)
+            return Forbid();
+
+        var departmentId = query.DepartmentId ?? scope.DepartmentId;
+        var department = departmentId == 0 ? null : await db.Database.SqlQuery<string>($"""
+            SELECT department_name AS [Value] FROM dbo.departments WHERE id = {departmentId} AND deleted = 0
+            """).SingleOrDefaultAsync(ct);
+        if (departmentId != 0 && department is null)
+            return Problem(statusCode: 400, detail: "Phòng ban đã chọn không còn hiệu lực. Vui lòng chọn lại.");
+
         var (from, to) = query.GetRange();
         var rows = await Load(new AttendanceHistoryQuery
         {
@@ -55,10 +66,11 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
             To = to,
             IncludeScheduled = true,
             Keyword = query.Keyword
-        }, scope, ct);
-        var matrix = new AttendanceMatrixReport(rows, from, to, DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)));
+        }, departmentId, ct);
+        var matrix = new AttendanceMatrixReport(rows, from, to,
+            DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)), department);
         var monthlySummary = query.Period == "month" && (query.Summary || format == "xlsx")
-            ? matrix.MonthlySummary(await ReportDepartment(scope, ct))
+            ? matrix.MonthlySummary(department ?? "Tất cả")
             : null;
         if (format == "pdf" && monthlySummary is not null)
             return File(monthlySummary.Pdf(), "application/pdf", $"tong-hop-cong-thang-{from:yyyy-MM}.pdf");
@@ -70,16 +82,8 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
     }
 
-    private async Task<string> ReportDepartment(AssignmentScope scope, CancellationToken ct)
-    {
-        if (scope.DepartmentId == 0) return "Tất cả";
-        return await db.Database.SqlQuery<string>($"""
-            SELECT department_name AS [Value] FROM dbo.departments WHERE id = {scope.DepartmentId}
-            """).SingleOrDefaultAsync(ct) ?? "Phòng ban được phân quyền";
-    }
-
     private async Task<IReadOnlyList<AdminAttendanceShift>> Load(
-        AttendanceHistoryQuery query, AssignmentScope scope, CancellationToken ct)
+        AttendanceHistoryQuery query, long departmentId, CancellationToken ct)
     {
         const string sql = $$"""
             SELECT a.id AS Id, a.work_date AS WorkDate, e.employee_code AS EmployeeCode, e.full_name AS EmployeeName,
@@ -113,7 +117,7 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
               AND ({2} = 0 OR e.department_id = {2})
             """;
         var rows = db.Database.SqlQueryRaw<HistoryRow>(
-            sql, query.From.GetValueOrDefault(), query.To.GetValueOrDefault(), scope.DepartmentId);
+            sql, query.From.GetValueOrDefault(), query.To.GetValueOrDefault(), departmentId);
 
         if (!query.IncludeScheduled)
             rows = rows.Where(row => row.IsOnLeave || row.CheckInUtc != null || row.CheckOutUtc != null);
@@ -164,6 +168,7 @@ public sealed class AttendanceMatrixQuery : IValidatableObject
     [Required] public DateOnly? Date { get; init; }
     [AllowedValues("week", "month")] public string Period { get; init; } = "week";
     public bool Summary { get; init; }
+    [Range(typeof(long), "1", "9223372036854775807")] public long? DepartmentId { get; init; }
     [StringLength(150)] public string? Keyword { get; init; }
 
     internal (DateOnly From, DateOnly To) GetRange()
