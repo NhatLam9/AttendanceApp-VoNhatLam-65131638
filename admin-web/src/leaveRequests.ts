@@ -41,7 +41,15 @@ export type ExplanationRequest = ReviewRequestSummary & {
 
 export type ReviewRequest = LeaveRequest | ExplanationRequest
 export type ReviewKind = 'leave' | 'explanation'
-export type ReviewQuery = { page: number; pageSize: number; status?: RequestStatus; keyword?: string }
+export type ReviewQuery = {
+  page: number
+  pageSize: number
+  status?: RequestStatus
+  keyword?: string
+  departmentId?: number
+  from?: string
+  to?: string
+}
 type ReviewPage = { items: ReviewRequest[]; page: number; pageSize: number; total: number }
 
 const endpoints: Record<ReviewKind, string> = { leave: 'admin/leave-requests', explanation: 'admin/explanations' }
@@ -50,6 +58,9 @@ export async function listReviewRequests(kind: ReviewKind, accessToken: string, 
   const query = new URLSearchParams({ page: String(filters.page), pageSize: String(filters.pageSize) })
   if (filters.status) query.set('status', filters.status)
   if (filters.keyword) query.set('keyword', filters.keyword)
+  if (filters.departmentId !== undefined) query.set('departmentId', String(filters.departmentId))
+  if (filters.from) query.set('from', filters.from)
+  if (filters.to) query.set('to', filters.to)
   const response = await request(`${endpoints[kind]}?${query}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
     signal,

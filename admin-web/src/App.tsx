@@ -219,7 +219,8 @@ export default function App() {
     }
   }
 
-  const canManage = session?.profile.role.toUpperCase() === 'ADMIN'
+  const role = session?.profile.role.toUpperCase()
+  const canManage = role === 'ADMIN'
   const current = routeForRole(route, canManage)
   const { section } = current
   const pageKey = adminRouteHash(current)
@@ -357,7 +358,7 @@ export default function App() {
                 ? <AttendanceHistoryPage accessToken={session.tokens.accessToken} />
                 : section === 'leave-requests' || section === 'explanations'
                 ? <LeaveRequestsPage key={section} accessToken={session.tokens.accessToken}
-                    kind={section === 'explanations' ? 'explanation' : 'leave'} />
+                    canChooseDepartment={canManage || role === 'HR'} kind={section === 'explanations' ? 'explanation' : 'leave'} />
                 : section === 'audit-logs'
                 ? <AuditLogsPage accessToken={session.tokens.accessToken} />
                 : section === 'employees'

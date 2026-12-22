@@ -4,6 +4,8 @@ import type { TableColumnsType } from 'antd'
 import { ApiError } from './api'
 import { reviewError, requestStatuses, listReviewRequests, reviewRequest } from './leaveRequests'
 import ExplanationEvidence from './ExplanationEvidence'
+import { listAssignmentOptions } from './shiftAssignments'
+import type { AssignmentOptions } from './shiftAssignments'
 import type { LeaveRequest, ReviewKind, ReviewQuery, ReviewRequest } from './leaveRequests'
 
 const formatDate = (value: string) => value.split('-').reverse().join('/')
@@ -21,10 +23,22 @@ function statusTag(status: LeaveRequest['status']) {
   return <Tag color={color}>{label}</Tag>
 }
 
-export default function LeaveRequestsPage({ accessToken, kind }: { accessToken: string; kind: ReviewKind }) {
+export default function LeaveRequestsPage({ accessToken, kind, canChooseDepartment }: {
+  accessToken: string
+  kind: ReviewKind
+  canChooseDepartment: boolean
+}) {
   const title = kind === 'leave' ? 'Đơn nghỉ phép' : 'Đơn giải trình'
   const noun = kind === 'leave' ? 'đơn nghỉ phép' : 'đơn giải trình'
   const [query, setQuery] = useState<ReviewQuery>({ page: 1, pageSize: 20, status: 'Pending' })
+  const [keywordDraft, setKeywordDraft] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [filterError, setFilterError] = useState('')
+  const [departmentAttempt, setDepartmentAttempt] = useState(0)
+  const [departmentResult, setDepartmentResult] = useState<{
+    accessToken: string; attempt: number; items?: AssignmentOptions['departments']; failed?: boolean
+  }>()
   const [result, setResult] = useState<{
     query: ReviewQuery; accessToken: string; rows: ReviewRequest[]; total: number; error?: string
   }>()
@@ -37,6 +51,21 @@ export default function LeaveRequestsPage({ accessToken, kind }: { accessToken: 
   const inFlight = useRef(false)
 
   const current = result?.query === query && result.accessToken === accessToken ? result : undefined
+  const departments = departmentResult?.accessToken === accessToken && departmentResult.attempt === departmentAttempt
+    ? departmentResult : undefined
+
+  useEffect(() => {
+    if (!canChooseDepartment) return
+    const controller = new AbortController()
+    listAssignmentOptions(accessToken, controller.signal)
+      .then(({ departments }) => {
+        if (!controller.signal.aborted) setDepartmentResult({ accessToken, attempt: departmentAttempt, items: departments })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setDepartmentResult({ accessToken, attempt: departmentAttempt, failed: true })
+      })
+    return () => controller.abort()
+  }, [accessToken, canChooseDepartment, departmentAttempt])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -83,6 +112,23 @@ export default function LeaveRequestsPage({ accessToken, kind }: { accessToken: 
       window.removeEventListener('focus', resume)
     }
   }, [accessToken, kind, noun, query])
+
+  function applyDates() {
+    if (from && to && from > to) {
+      setFilterError('Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.')
+      return
+    }
+    setFilterError('')
+    setQuery((previous) => ({ ...previous, from: from || undefined, to: to || undefined, page: 1 }))
+  }
+
+  function clearFilters() {
+    setKeywordDraft('')
+    setFrom('')
+    setTo('')
+    setFilterError('')
+    setQuery(({ pageSize }) => ({ page: 1, pageSize }))
+  }
 
   function reload() {
     setQuery((previous) => ({ ...previous }))
@@ -133,6 +179,7 @@ export default function LeaveRequestsPage({ accessToken, kind }: { accessToken: 
     <Card>
       <Space wrap>
         <Input.Search aria-label={`Tìm ${noun}`} placeholder="Mã đơn, mã hoặc tên nhân viên" maxLength={150}
+          value={keywordDraft} onChange={(event) => setKeywordDraft(event.target.value)}
           allowClear onSearch={(keyword) => setQuery((previous) => ({ ...previous, keyword: keyword.trim(), page: 1 }))} />
         <Select aria-label="Lọc trạng thái đơn" style={{ minWidth: 150 }} value={query.status ?? 'all'}
           options={[
@@ -141,8 +188,32 @@ export default function LeaveRequestsPage({ accessToken, kind }: { accessToken: 
           ]}
           onChange={(status: LeaveRequest['status'] | 'all') =>
             setQuery((previous) => ({ ...previous, status: status === 'all' ? undefined : status, page: 1 }))} />
+        {canChooseDepartment && <Select<number> aria-label="Lọc phòng ban" style={{ minWidth: 190 }}
+          placeholder="Tất cả phòng ban" allowClear value={query.departmentId}
+          loading={!departments} disabled={!departments?.items}
+          options={departments?.items?.map(({ id, name }) => ({ label: name, value: id }))}
+          showSearch={{ optionFilterProp: 'label' }}
+          onChange={(departmentId) => setQuery((previous) => ({ ...previous, departmentId, page: 1 }))} />}
         <Button onClick={reload}>Tải lại</Button>
       </Space>
+      {canChooseDepartment && departments?.failed && <Alert type="warning" showIcon
+        title="Không tải được danh sách phòng ban."
+        action={<Button size="small" onClick={() => setDepartmentAttempt((attempt) => attempt + 1)}>Thử lại</Button>} />}
+      <Form layout="vertical" onFinish={applyDates} style={{ marginTop: 12 }}>
+        <Space wrap align="end">
+          <Form.Item label={kind === 'leave' ? 'Ngày nghỉ từ' : 'Ngày làm từ'} htmlFor="review-from" style={{ marginBottom: 0 }}>
+            <Input id="review-from" type="date" value={from}
+              onChange={(event) => { setFrom(event.target.value); setFilterError('') }} />
+          </Form.Item>
+          <Form.Item label="Đến ngày" htmlFor="review-to" style={{ marginBottom: 0 }}>
+            <Input id="review-to" type="date" value={to}
+              onChange={(event) => { setTo(event.target.value); setFilterError('') }} />
+          </Form.Item>
+          <Button type="primary" htmlType="submit">Áp dụng khoảng ngày</Button>
+          <Button type="text" onClick={clearFilters}>Xóa bộ lọc</Button>
+        </Space>
+      </Form>
+      {filterError && <Alert type="error" showIcon title={filterError} role="alert" />}
     </Card>
     {notice && <Alert type="success" showIcon title={notice} role="status" closable onClose={() => setNotice('')} />}
     {current?.error ? <Alert type="error" showIcon title={current.error} role="alert" />

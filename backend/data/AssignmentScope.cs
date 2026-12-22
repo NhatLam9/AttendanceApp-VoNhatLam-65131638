@@ -5,6 +5,9 @@ namespace AttendanceApp.Data;
 
 internal sealed record AssignmentScope(long Actor, long DepartmentId)
 {
+    public bool AllowsDepartment(long? departmentId) =>
+        departmentId is null || DepartmentId == 0 || DepartmentId == departmentId;
+
     public static async Task<AssignmentScope?> ResolveAsync(
         AttendanceDbContext db, ClaimsPrincipal user, CancellationToken ct)
     {

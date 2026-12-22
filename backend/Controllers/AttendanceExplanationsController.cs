@@ -22,7 +22,7 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
     [Authorize(Roles = "EMPLOYEE")]
     [HttpGet]
     public async Task<ActionResult<WorkConfigurationPage<ExplanationItem>>> Mine(
-        [FromQuery] ExplanationQuery query, CancellationToken ct)
+        [FromQuery] PagedRequestHistoryQuery query, CancellationToken ct)
     {
         if (!TryEmployee(out var employeeId)) return Forbid();
         return await List(query, employeeId, 0, ct);
@@ -136,15 +136,15 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
     [Authorize(Roles = ReviewRoles)]
     [HttpGet("/api/admin/explanations")]
     public async Task<ActionResult<WorkConfigurationPage<ExplanationItem>>> ReviewList(
-        [FromQuery] ExplanationQuery query, CancellationToken ct)
+        [FromQuery] ReviewRequestQuery query, CancellationToken ct)
     {
         var scope = await AssignmentScope.ResolveAsync(db, User, ct);
-        if (scope is null) return Forbid();
-        return await List(query, 0, scope.DepartmentId, ct);
+        if (scope is null || !scope.AllowsDepartment(query.DepartmentId)) return Forbid();
+        return await List(query, 0, query.DepartmentId ?? scope.DepartmentId, ct);
     }
 
     private async Task<WorkConfigurationPage<ExplanationItem>> List(
-        ExplanationQuery query, long employeeId, long departmentId, CancellationToken ct)
+        PagedRequestHistoryQuery query, long employeeId, long departmentId, CancellationToken ct)
     {
         var rows = Items(employeeId, departmentId);
         if (query.From is { } from) rows = rows.Where(row => row.WorkDate >= from);
@@ -495,12 +495,6 @@ public sealed class ExplanationInput
     public TimeOnly? RequestedOutTime { get; init; }
     [Required, StringLength(500)] public string Reason { get; init; } = "";
     [Required, StringLength(2796204)] public string EvidenceBase64 { get; init; } = "";
-}
-
-public sealed class ExplanationQuery : RequestHistoryQuery
-{
-    [Range(1, int.MaxValue)] public int Page { get; init; } = 1;
-    [Range(1, 100)] public int PageSize { get; init; } = 20;
 }
 
 public sealed record ExplanationItem(long Id, string RequestCode, long EmployeeId,

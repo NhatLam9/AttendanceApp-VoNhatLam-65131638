@@ -15,10 +15,11 @@ public sealed class AdminLeaveRequestsController(AttendanceDbContext db) : Contr
 {
     [HttpGet]
     public async Task<ActionResult<WorkConfigurationPage<AdminLeaveRequest>>> List(
-        [FromQuery] AdminLeaveRequestQuery query, CancellationToken ct)
+        [FromQuery] ReviewRequestQuery query, CancellationToken ct)
     {
         var scope = await AssignmentScope.ResolveAsync(db, User, ct);
-        if (scope is null) return Forbid();
+        if (scope is null || !scope.AllowsDepartment(query.DepartmentId)) return Forbid();
+        var departmentId = query.DepartmentId ?? scope.DepartmentId;
 
         var rows = db.Database.SqlQuery<AdminLeaveRequest>($"""
             SELECT r.id AS Id, r.request_code AS RequestCode, e.employee_code AS EmployeeCode,
@@ -32,9 +33,11 @@ public sealed class AdminLeaveRequestsController(AttendanceDbContext db) : Contr
             LEFT JOIN dbo.departments AS d ON d.id = e.department_id
             LEFT JOIN dbo.employees AS reviewer ON reviewer.id = r.approver_employee_id
             WHERE r.deleted = 0 AND t.type_code = N'LEAVE'
-              AND ({scope.DepartmentId} = 0 OR e.department_id = {scope.DepartmentId})
+              AND ({departmentId} = 0 OR e.department_id = {departmentId})
             """);
 
+        if (query.From is { } from) rows = rows.Where(row => row.ToDate >= from);
+        if (query.To is { } to) rows = rows.Where(row => row.FromDate <= to);
         if (query.Status is { } status)
             rows = rows.Where(row => row.Status == status);
         if (query.Keyword?.Trim() is { Length: > 0 } keyword)
@@ -158,14 +161,6 @@ public sealed class AdminLeaveRequestsController(AttendanceDbContext db) : Contr
         Problem(statusCode: StatusCodes.Status409Conflict, detail: detail);
 
     private sealed record ReviewTarget(string Status, DateOnly FromDate, DateOnly ToDate, decimal LeaveDays, bool DeductLeave);
-}
-
-public sealed class AdminLeaveRequestQuery
-{
-    [Range(1, int.MaxValue)] public int Page { get; init; } = 1;
-    [Range(1, 100)] public int PageSize { get; init; } = 20;
-    [StringLength(150)] public string? Keyword { get; init; }
-    [AllowedValues("Pending", "Approved", "Rejected", "Cancelled", null)] public string? Status { get; init; }
 }
 
 public sealed class RejectLeaveRequest

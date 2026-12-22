@@ -15,3 +15,14 @@ public class RequestHistoryQuery : IValidatableObject
             yield return new ValidationResult("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.", [nameof(To)]);
     }
 }
+
+public class PagedRequestHistoryQuery : RequestHistoryQuery
+{
+    [Range(1, int.MaxValue)] public int Page { get; init; } = 1;
+    [Range(1, 100)] public int PageSize { get; init; } = 20;
+}
+
+public sealed class ReviewRequestQuery : PagedRequestHistoryQuery
+{
+    [Range(typeof(long), "1", "9223372036854775807")] public long? DepartmentId { get; init; }
+}
