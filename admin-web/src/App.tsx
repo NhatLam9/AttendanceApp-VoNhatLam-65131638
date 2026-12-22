@@ -16,6 +16,7 @@ import { accountRoute, adminRouteHash, readAdminRoute, routeForRole } from './ad
 import type { AdminRoute } from './adminRoute'
 import type { CatalogDetailKind } from './catalog'
 import { ApiError } from './api'
+import PasswordDialog from './PasswordDialog'
 import { getProfile, login, logout, refresh } from './auth'
 import type { Credentials, Profile, Tokens } from './auth'
 
@@ -63,6 +64,8 @@ export default function App() {
   const loginMessage = retrySeconds > 0
     ? `${cooldown?.status === 423 ? 'Tài khoản tạm khóa đăng nhập.' : 'Quá nhiều yêu cầu đăng nhập.'} Hãy thử lại sau ${retrySeconds} giây.`
     : error
+  const [passwordDialog, setPasswordDialog] = useState(false)
+  const [passwordNotice, setPasswordNotice] = useState('')
   const signingOut = useRef(false)
   const refreshing = useRef<Promise<Session> | null>(null)
 
@@ -140,6 +143,7 @@ export default function App() {
     if (busy || (cooldown && Date.now() < cooldown.until)) return
     setBusy(true)
     setError('')
+    setPasswordNotice('')
     let tokens: Tokens | undefined
 
     try {
@@ -209,6 +213,16 @@ export default function App() {
       signingOut.current = false
       setBusy(false)
     }
+  }
+
+  function passwordChanged(emailQueued: boolean) {
+    setSession(null)
+    setError('')
+    setPasswordDialog(false)
+    setPasswordNotice(emailQueued
+      ? 'Đã cập nhật mật khẩu. Hãy đăng nhập lại.'
+      : 'Đã cập nhật mật khẩu. Email thông báo chưa được xếp hàng. Hãy đăng nhập lại.')
+    navigate(accountRoute, true)
   }
 
   function openCatalogDetails(kind: CatalogDetailKind, id: number) {
@@ -379,11 +393,17 @@ export default function App() {
               {loginMessage && <Alert className="portal-alert" type="error" title={loginMessage} showIcon
                 role={retrySeconds > 0 ? 'status' : 'alert'} />}
 
+              {!session && passwordNotice && <Alert className="portal-alert" type="success" showIcon
+                title={passwordNotice} closable onClose={() => setPasswordNotice('')} role="status" />}
+
               {session ? (
+                <>
                 <Descriptions column={1} bordered items={[
                   { key: 'user', label: 'Tên đăng nhập', children: session.profile.username },
                   { key: 'role', label: 'Vai trò', children: <Tag color="green">{roles.get(session.profile.role.toUpperCase())}</Tag> },
                 ]} />
+                <Button style={{ marginTop: 16 }} onClick={() => setPasswordDialog(true)}>Đổi mật khẩu</Button>
+                </>
               ) : (
                 <Form<Credentials> layout="vertical" requiredMark={false} onFinish={handleLogin} disabled={busy}>
                   <Form.Item label="Tên đăng nhập" name="username" rules={[
@@ -401,12 +421,15 @@ export default function App() {
                   <Button size="large" type="primary" htmlType="submit" loading={busy} disabled={retrySeconds > 0} block>
                     Đăng nhập
                   </Button>
+                  <Button type="link" block onClick={() => setPasswordDialog(true)}>Quên mật khẩu</Button>
                 </Form>
               )}
             </Card>
           </section>
         )}
       </main>
+      {passwordDialog && <PasswordDialog key={session?.profile.username ?? 'recovery'}
+        accessToken={session?.tokens.accessToken} onClose={() => setPasswordDialog(false)} onChanged={passwordChanged} />}
     </ConfigProvider>
   )
 }

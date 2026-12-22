@@ -39,7 +39,10 @@ public sealed partial class EmployeesController
                 UPDATE dbo.employees
                 SET full_name = {fullName}, email = {email}, phone = {phone},
                     department_id = {request.DepartmentId}, position_id = {request.PositionId},
-                    role_id = {request.RoleId}, updated_user = {actorId}, updated_date = SYSUTCDATETIME()
+                    role_id = {request.RoleId},
+                    password_reset_hash = CASE WHEN ISNULL(email, N'') <> ISNULL({email}, N'') THEN NULL ELSE password_reset_hash END,
+                    password_reset_expires_date = CASE WHEN ISNULL(email, N'') <> ISNULL({email}, N'') THEN NULL ELSE password_reset_expires_date END,
+                    updated_user = {actorId}, updated_date = SYSUTCDATETIME()
                 WHERE id = {id} AND deleted = 0
                 """, ct);
 
@@ -71,7 +74,8 @@ public sealed partial class EmployeesController
             var before = await db.AuditSnapshotAsync(AuditedTable.Employees, id, ct);
             await db.Database.ExecuteSqlAsync($"""
                 UPDATE dbo.employees
-                SET is_locked = {locked}, updated_user = {actorId}, updated_date = SYSUTCDATETIME()
+                SET is_locked = {locked}, password_reset_hash = NULL, password_reset_expires_date = NULL,
+                    updated_user = {actorId}, updated_date = SYSUTCDATETIME()
                 WHERE id = {id} AND deleted = 0
                 """, ct);
 
@@ -92,7 +96,8 @@ public sealed partial class EmployeesController
             var hash = new PasswordHasher<string>().HashPassword(employee.Username, request.Password);
             await db.Database.ExecuteSqlAsync($"""
                 UPDATE dbo.employees
-                SET password_hash = {hash}, updated_user = {actorId}, updated_date = SYSUTCDATETIME()
+                SET password_hash = {hash}, password_reset_hash = NULL, password_reset_expires_date = NULL,
+                    updated_user = {actorId}, updated_date = SYSUTCDATETIME()
                 WHERE id = {id} AND deleted = 0
                 """, ct);
             await RevokeSessions(id, actorId, ct);

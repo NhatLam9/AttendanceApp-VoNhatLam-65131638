@@ -21,11 +21,17 @@ builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<LoginAttemptTracker>();
+builder.Services.AddSingleton<PasswordEmailQueue>();
+builder.Services.AddSingleton<PasswordEmailSender>();
+builder.Services.AddHostedService<PasswordEmailWorker>();
 
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddPolicy(AuthController.LoginRateLimitPolicy, context =>
+    options.AddPolicy(AuthController.LoginRateLimitPolicy, context => AccountRateLimit(context, 10));
+    options.AddPolicy(PasswordsController.RateLimitPolicy, context => AccountRateLimit(context, 8));
+
+    static RateLimitPartition<string> AccountRateLimit(HttpContext context, int limit)
     {
         var address = context.Connection.RemoteIpAddress;
         if (address?.IsIPv4MappedToIPv6 == true) address = address.MapToIPv4();
@@ -33,12 +39,13 @@ builder.Services.AddRateLimiter(options =>
         return RateLimitPartition.GetFixedWindowLimiter(address?.ToString() ?? "unknown", _ =>
             new FixedWindowRateLimiterOptions
             {
-                PermitLimit = 10,
+                PermitLimit = limit,
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
                 AutoReplenishment = true
             });
-    });
+    }
+
     options.OnRejected = async (context, _) =>
     {
         if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
@@ -48,7 +55,7 @@ builder.Services.AddRateLimiter(options =>
         }
 
         await Results.Problem(statusCode: StatusCodes.Status429TooManyRequests,
-            title: "Quá nhiều yêu cầu đăng nhập.",
+            title: "Quá nhiều yêu cầu.",
             detail: "Vui lòng chờ một lúc rồi thử lại.").ExecuteAsync(context.HttpContext);
     };
 });

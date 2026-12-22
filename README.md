@@ -27,6 +27,23 @@ API đăng nhập `POST /api/auth/login` nhận tối đa 10 yêu cầu trong m�
 
 Lần sai thứ 3 của cùng một tài khoản khóa đăng nhập 30 giây. Sau khi hết khóa, bộ đếm tiếp tục từ 3. Lần sai thứ 5 khóa 60 giây. Các yêu cầu trong thời gian khóa trả HTTP 423 và `Retry-After`; bộ đếm không tăng. Đăng nhập đúng, hết đợt khóa 60 giây, hoặc 15 phút không có lần sai mới sẽ bắt đầu lại chu kỳ. Bộ đếm theo tài khoản nằm trong bộ nhớ của tiến trình backend.
 
+## Đổi và đặt lại mật khẩu
+
+Chạy `database/11_password_recovery.sql` trước khi khởi động backend phiên bản này. Trên Flutter và Web Admin, mở hồ sơ để đổi mật khẩu hoặc chọn **Quên mật khẩu** ở màn hình đăng nhập. Người dùng nhập tên đăng nhập và email đã đăng ký để xin mã. Mã có hiệu lực 15 phút và chỉ dùng một lần.
+
+Cấu hình SMTP trong user-secrets của backend hoặc biến môi trường. Ví dụ dùng Gmail với cổng STARTTLS 587:
+
+```powershell
+dotnet user-secrets set "PasswordEmail:Host" "smtp.gmail.com" --project .\backend
+dotnet user-secrets set "PasswordEmail:Port" "587" --project .\backend
+dotnet user-secrets set "PasswordEmail:Username" "<email gửi>" --project .\backend
+dotnet user-secrets set "PasswordEmail:Password" "<mật khẩu ứng dụng SMTP>" --project .\backend
+```
+
+Mặc định địa chỉ gửi là địa chỉ SMTP. Có thể cấu hình `PasswordEmail:From` nếu nhà cung cấp cho phép dùng địa chỉ khác. Mặc định email quản trị nhận thông báo là `vonhatlam1805@gmail.com`. Đặt `PasswordEmail:AdminAddress` để thay thế. Cho SMTP dùng TLS ngầm, đặt `PasswordEmail:ImplicitTls=true` và chọn cổng tương ứng.
+
+Mã đặt lại chỉ được gửi đến email người dùng. Sau khi người dùng đổi hoặc đặt lại thành công, backend thu hồi các phiên cũ rồi xếp email thông báo riêng cho người dùng và quản trị. Hàng đợi gửi chạy trong tiến trình backend. Cần SMTP được cấu hình để gửi mail và chức năng quên mật khẩu hoạt động.
+
 ## Web quản trị
 
 Dùng Node.js 22.12 trở lên.

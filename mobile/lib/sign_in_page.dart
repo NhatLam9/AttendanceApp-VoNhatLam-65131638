@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'attendance_api.dart';
+import 'auth_appearance.dart';
+import 'password_page.dart';
 
 class SignInPage extends StatefulWidget {
   const SignInPage({
@@ -93,6 +95,23 @@ class _SignInPageState extends State<SignInPage> {
     }
   }
 
+  Future<void> _recoverPassword() async {
+    final result = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => PasswordPage(
+          session: widget.session,
+          username: _username.text.trim(),
+        ),
+      ),
+    );
+    if (mounted && result != null) {
+      _password.clear();
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(passwordChangedMessage(result))));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -104,31 +123,13 @@ class _SignInPageState extends State<SignInPage> {
         ? '$cooldownReason Hãy thử lại sau $retrySeconds giây.'
         : _error ?? widget.notice;
 
-    const primarySlate = Color(0xFF465B84);
-    const softIceTint = Color(0xFFEBF1F8);
-    const textDark = Color(0xFF1F2D46);
-    const textMuted = Color(0xFF64748B);
-    const borderColor = Color(0xFFE2E8F0);
-
-    final inputBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: const BorderSide(color: borderColor),
-    );
-    final focusedBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: const BorderSide(color: primarySlate, width: 1.5),
-    );
-
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
         scrolledUnderElevation: 0.5,
-        title: const Text(
-          'Chấm công',
-          style: TextStyle(color: textDark, fontWeight: FontWeight.w700),
-        ),
+        title: const Text('Chấm công', style: AuthAppearance.appTitleStyle),
       ),
       body: SafeArea(
         child: Center(
@@ -147,12 +148,12 @@ class _SignInPageState extends State<SignInPage> {
                           width: 64,
                           height: 64,
                           decoration: BoxDecoration(
-                            color: softIceTint,
+                            color: AuthAppearance.tint,
                             borderRadius: BorderRadius.circular(16),
                           ),
                           child: const Icon(
                             Icons.check_circle_outline_rounded,
-                            color: primarySlate,
+                            color: AuthAppearance.primary,
                             size: 32,
                           ),
                         ),
@@ -161,17 +162,16 @@ class _SignInPageState extends State<SignInPage> {
                       const Text(
                         'Đăng nhập nhân viên',
                         textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w700,
-                          color: textDark,
-                        ),
+                        style: AuthAppearance.headingStyle,
                       ),
                       const SizedBox(height: 4),
                       const Text(
                         'Hệ thống chấm công nội bộ',
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 14, color: textMuted),
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: AuthAppearance.muted,
+                        ),
                       ),
                       const SizedBox(height: 28),
                       if (message != null) ...[
@@ -206,9 +206,9 @@ class _SignInPageState extends State<SignInPage> {
                           labelText: 'Tên đăng nhập',
                           hintText: 'Nhập tên đăng nhập',
                           prefixIcon: const Icon(Icons.person_outline),
-                          border: inputBorder,
-                          enabledBorder: inputBorder,
-                          focusedBorder: focusedBorder,
+                          border: AuthAppearance.inputBorder,
+                          enabledBorder: AuthAppearance.inputBorder,
+                          focusedBorder: AuthAppearance.focusedBorder,
                           counterText: '',
                         ),
                         validator: (value) =>
@@ -227,9 +227,9 @@ class _SignInPageState extends State<SignInPage> {
                         decoration: InputDecoration(
                           labelText: 'Mật khẩu',
                           prefixIcon: const Icon(Icons.lock_outline),
-                          border: inputBorder,
-                          enabledBorder: inputBorder,
-                          focusedBorder: focusedBorder,
+                          border: AuthAppearance.inputBorder,
+                          enabledBorder: AuthAppearance.inputBorder,
+                          focusedBorder: AuthAppearance.focusedBorder,
                           counterText: '',
                           suffixIcon: IconButton(
                             tooltip: _hidePassword
@@ -250,14 +250,7 @@ class _SignInPageState extends State<SignInPage> {
                       ),
                       const SizedBox(height: 24),
                       FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: primarySlate,
-                          foregroundColor: Colors.white,
-                          minimumSize: const Size.fromHeight(48),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
+                        style: AuthAppearance.primaryButton,
                         onPressed: _busy || retrySeconds > 0 ? null : _signIn,
                         child: Text(
                           _busy
@@ -266,6 +259,10 @@ class _SignInPageState extends State<SignInPage> {
                               ? 'Thử lại sau ${retrySeconds}s'
                               : 'Đăng nhập',
                         ),
+                      ),
+                      TextButton(
+                        onPressed: _busy ? null : _recoverPassword,
+                        child: const Text('Quên mật khẩu'),
                       ),
                     ],
                   ),

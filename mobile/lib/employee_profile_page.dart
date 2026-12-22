@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'attendance_api.dart';
+import 'password_page.dart';
 
 class EmployeeAvatar extends StatelessWidget {
   const EmployeeAvatar({super.key, required this.profile, this.onBlue = false});
@@ -78,6 +79,13 @@ class _EmployeeProfilePageState extends State<EmployeeProfilePage> {
     }
   }
 
+  Future<void> _changePassword() async {
+    final result = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (_) => PasswordPage(session: widget.session, change: true),
+    ));
+    if (mounted && result != null) widget.onSignedOut(passwordChangedMessage(result));
+  }
+
   @override
   Widget build(BuildContext context) {
     final profile = widget.profile;
@@ -116,6 +124,11 @@ class _EmployeeProfilePageState extends State<EmployeeProfilePage> {
                 ),
               ),
               const SizedBox(height: 20),
+              OutlinedButton.icon(
+                onPressed: _signingOut ? null : _changePassword,
+                icon: const Icon(Icons.lock_outline),
+                label: const Text('Đổi mật khẩu'),
+              ),
               OutlinedButton.icon(
                 onPressed: _signingOut ? null : _logout,
                 icon: const Icon(Icons.logout),

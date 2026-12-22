@@ -327,16 +327,27 @@ class AttendanceApi {
       return response;
     }
     if ((path.startsWith('/api/me/attendance') ||
+            path.startsWith('/api/auth/password/') ||
             path == _explanationPath ||
             path.startsWith('$_explanationPath/') ||
             path == _leavePath ||
             path.startsWith('$_leavePath/')) &&
-        const {400, 404, 409, 422}.contains(response.statusCode)) {
+        const {400, 404, 409, 422, 503}.contains(response.statusCode)) {
       String? detail;
       try {
         final problem = jsonDecode(utf8.decode(response.bodyBytes));
         if (problem is Map<String, dynamic> && problem['detail'] is String) {
           detail = problem['detail'] as String;
+        } else if (path.startsWith('/api/auth/password/') &&
+            problem is Map<String, dynamic> &&
+            problem['errors'] is Map<String, dynamic>) {
+          final errors = problem['errors'] as Map<String, dynamic>;
+          for (final value in errors.values) {
+            if (value is List && value.isNotEmpty && value.first is String) {
+              detail = value.first as String;
+              break;
+            }
+          }
         }
       } on FormatException {
         // A proxy or older backend may return a response without a JSON body.
@@ -406,6 +417,20 @@ class AttendanceApi {
   Future<Tokens> refresh(String token) async => _tokens(
     await _request('POST', '/api/auth/refresh', body: {'refreshToken': token}),
   );
+
+  Future<void> requestPasswordReset(String username, String email) async {
+    await _request('POST', '/api/auth/password/forgot', body: {'username': username, 'email': email});
+  }
+
+  Future<bool> resetPassword(String username, String code, String password, String confirmation) async =>
+      _decode(await _request('POST', '/api/auth/password/reset', body: {
+        'username': username, 'code': code, 'newPassword': password, 'confirmPassword': confirmation,
+      }), (json) => json['emailQueued'] == true);
+
+  Future<bool> changePassword(String access, String current, String password, String confirmation) async =>
+      _decode(await _request('POST', '/api/auth/password/change', access: access, body: {
+        'currentPassword': current, 'newPassword': password, 'confirmPassword': confirmation,
+      }), (json) => json['emailQueued'] == true);
 
   Future<EmployeeProfile> employeeProfile(String access) async =>
       _decode(await _request('GET', '/api/auth/me', access: access), (json) {
@@ -857,6 +882,18 @@ class AttendanceSession {
       _authorized(
         (access) => api.registerPushDevice(access, installationId, platform),
       );
+
+  Future<void> requestPasswordReset(String username, String email) =>
+      api.requestPasswordReset(username, email);
+
+  Future<bool> resetPassword(String username, String code, String password, String confirmation) =>
+      api.resetPassword(username, code, password, confirmation);
+
+  Future<bool> changePassword(String current, String password, String confirmation) async {
+    final queued = await _authorized((access) => api.changePassword(access, current, password, confirmation));
+    await signOut();
+    return queued;
+  }
 
   Future<T> _authorized<T>(Future<T> Function(String access) request) async {
     final tokens = _current;

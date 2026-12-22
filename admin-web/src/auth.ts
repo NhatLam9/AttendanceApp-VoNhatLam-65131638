@@ -10,10 +10,10 @@ export type Tokens = {
 
 export type Profile = { employeeId: string; username: string; role: string }
 
-function post(path: string, body: object) {
+function post(path: string, body: object, accessToken?: string) {
   return request(`auth/${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
     body: JSON.stringify(body),
   })
 }
@@ -45,4 +45,19 @@ async function readTokens(response: Response): Promise<Tokens> {
 
 export async function logout(refreshToken: string): Promise<void> {
   await post('logout', { refreshToken })
+}
+
+export type PasswordValues = { newPassword: string; confirmPassword: string }
+type PasswordResult = { emailQueued: boolean }
+
+export async function changePassword(accessToken: string, payload: PasswordValues & { currentPassword: string }): Promise<PasswordResult> {
+  return (await post('password/change', payload, accessToken)).json()
+}
+
+export async function requestPasswordReset(username: string, email: string) {
+  await post('password/forgot', { username, email })
+}
+
+export async function resetPassword(payload: PasswordValues & { username: string; code: string }): Promise<PasswordResult> {
+  return (await post('password/reset', payload)).json()
 }
