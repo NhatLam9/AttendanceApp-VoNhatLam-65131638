@@ -2,15 +2,17 @@ import 'package:material_ui/material_ui.dart';
 
 import 'attendance_api.dart';
 import 'attendance_format.dart';
+import 'request_employee_summary.dart';
 import 'request_history_controls.dart';
 
 String _dateLabel(String date) => date.split('-').reversed.join('/');
 String _isoDate(DateTime date) => date.toIso8601String().split('T').first;
 
 class LeavePage extends StatefulWidget {
-  const LeavePage({super.key, required this.session});
+  const LeavePage({super.key, required this.session, required this.profile});
 
   final AttendanceSession session;
+  final EmployeeProfile profile;
 
   @override
   State<LeavePage> createState() => _LeavePageState();
@@ -291,6 +293,8 @@ class _LeavePageState extends State<LeavePage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    RequestEmployeeSummary(profile: widget.profile),
+                    const SizedBox(height: 12),
                     OutlinedButton.icon(
                       onPressed: _submitting
                           ? null

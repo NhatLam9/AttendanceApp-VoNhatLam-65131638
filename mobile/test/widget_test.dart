@@ -343,6 +343,9 @@ void main() {
     await tester.tap(find.text('Đơn nghỉ phép'));
     await tester.pumpAndSettle();
     expect(find.text('Xin nghỉ phép'), findsOneWidget);
+    expect(find.text('Lê Văn Một'), findsOneWidget);
+    expect(find.text('NV001'), findsOneWidget);
+    expect(find.text('Phòng Công nghệ thông tin'), findsOneWidget);
     expect(find.text('Còn lại: 10 ngày'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();

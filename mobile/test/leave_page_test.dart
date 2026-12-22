@@ -98,8 +98,8 @@ void main() {
       final session = AttendanceSession(
         AttendanceApi(client: client, endpoint: 'https://attendance.test'),
       );
-      await session.signIn('nv01', 'test-password');
-      await tester.pumpWidget(MaterialApp(home: LeavePage(session: session)));
+      final profile = await session.signIn('nv01', 'test-password');
+      await tester.pumpWidget(MaterialApp(home: LeavePage(session: session, profile: profile)));
       await tester.pumpAndSettle();
       expect(find.text('Tổng số ngày phép: 12 ngày'), findsOneWidget);
       expect(find.text('Còn lại: 10 ngày'), findsOneWidget);

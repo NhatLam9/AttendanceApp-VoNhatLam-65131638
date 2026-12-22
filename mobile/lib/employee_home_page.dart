@@ -55,7 +55,7 @@ class EmployeeHomePage extends StatelessWidget {
   );
 
   void _leave(BuildContext context) =>
-      _open(context, (_) => RequestsMenuPage(session: session));
+      _open(context, (_) => RequestsMenuPage(session: session, profile: profile));
 
   @override
   Widget build(BuildContext context) {
@@ -229,7 +229,7 @@ class EmployeeHomePage extends StatelessWidget {
               ),
               onPressed: () => _open(
                 context,
-                (_) => AttendanceHistoryPage(session: session),
+                (_) => AttendanceHistoryPage(session: session, profile: profile),
               ),
               icon: const Icon(Icons.history),
               label: const Text('Lịch sử'),

@@ -7,14 +7,21 @@ import 'attendance_api.dart';
 import 'attendance_format.dart';
 import 'explanation_eligibility.dart';
 import 'explanation_shift_picker_page.dart';
+import 'request_employee_summary.dart';
 import 'request_history_controls.dart';
 
 String _dateLabel(String value) => value.split('-').reversed.join('/');
 
 class ExplanationPage extends StatefulWidget {
-  const ExplanationPage({super.key, required this.session, this.entry});
+  const ExplanationPage({
+    super.key,
+    required this.session,
+    required this.profile,
+    this.entry,
+  });
 
   final AttendanceSession session;
+  final EmployeeProfile profile;
   final AttendanceHistoryShift? entry;
 
   @override
@@ -50,7 +57,12 @@ class _ExplanationPageState extends State<ExplanationPage> {
       if (selected == true) { Navigator.of(context).pop(true); return; }
       if (selected is! AttendanceHistoryShift) return;
       final result = await Navigator.of(context).push<bool>(MaterialPageRoute(
-        builder: (_) => ExplanationPage(session: widget.session, entry: selected)));
+        builder: (_) => ExplanationPage(
+          session: widget.session,
+          profile: widget.profile,
+          entry: selected,
+        ),
+      ));
       if (!mounted) return;
       if (result == true) { Navigator.of(context).pop(true); return; }
       await _load(1);
@@ -297,6 +309,8 @@ class _ExplanationPageState extends State<ExplanationPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          RequestEmployeeSummary(profile: widget.profile),
+          const SizedBox(height: 12),
           Text('${entry.shift.name} · ${_dateLabel(entry.shift.date)}',
             style: Theme.of(context).textTheme.titleMedium),
           Text('Ca được phân: ${entry.shift.start.substring(0, 5)} – ${entry.shift.end.substring(0, 5)}'),

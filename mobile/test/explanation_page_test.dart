@@ -27,7 +27,13 @@ void main() {
         case '/api/auth/login':
           return response({'accessToken': 'access', 'refreshToken': 'refresh'});
         case '/api/auth/me':
-          return response({'username': 'nv01', 'role': 'EMPLOYEE'});
+          return response({
+            'username': 'nv01',
+            'role': 'EMPLOYEE',
+            'fullName': 'Lê Văn Một',
+            'employeeCode': 'NV001',
+            'departmentName': 'Phòng Công nghệ thông tin',
+          });
         case '/api/me/attendance/history':
           showMissing = request.url.queryParameters['includeMissing'] == 'true';
           return response([
@@ -83,9 +89,9 @@ void main() {
     final session = AttendanceSession(
       AttendanceApi(client: client, endpoint: 'https://attendance.test'),
     );
-    await session.signIn('nv01', 'demo-password');
+    final profile = await session.signIn('nv01', 'demo-password');
     await tester.pumpWidget(
-      MaterialApp(home: AttendanceHistoryPage(session: session)),
+      MaterialApp(home: AttendanceHistoryPage(session: session, profile: profile)),
     );
     await tester.pumpAndSettle();
     expect(showMissing, isTrue);
@@ -96,11 +102,16 @@ void main() {
     expect(find.text('Ca hành chính'), findsOneWidget);
     await tester.tap(find.text('Giải trình ca này'));
     await tester.pumpAndSettle();
+    expect(find.text('Lê Văn Một'), findsOneWidget);
+    expect(find.text('NV001'), findsOneWidget);
+    expect(find.text('Phòng Công nghệ thông tin'), findsOneWidget);
     expect(find.text('Lượt cần giải trình: IN và OUT'), findsOneWidget);
     expect(find.text('Giờ vào đề nghị: 08:00'), findsOneWidget);
     expect(find.text('Giờ ra đề nghị: 17:00'), findsOneWidget);
     await tester.enterText(find.byType(TextFormField), 'Quên chấm công vào');
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Gửi giải trình'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Gửi giải trình'));
     await tester.pumpAndSettle();
     expect(posts, 0);
@@ -157,8 +168,8 @@ void main() {
     });
     addTearDown(client.close);
     final session = AttendanceSession(AttendanceApi(client: client, endpoint: 'https://attendance.test'));
-    await session.signIn('nv01', 'demo-password');
-    await tester.pumpWidget(MaterialApp(home: ExplanationPage(session: session)));
+    final profile = await session.signIn('nv01', 'demo-password');
+    await tester.pumpWidget(MaterialApp(home: ExplanationPage(session: session, profile: profile)));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Lọc đơn đã gửi'));
     await tester.pumpAndSettle();

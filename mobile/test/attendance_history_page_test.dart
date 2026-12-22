@@ -123,9 +123,9 @@ void main() {
     final session = AttendanceSession(
       AttendanceApi(client: client, endpoint: 'https://attendance.test'),
     );
-    await session.signIn('nv01', 'demo-password');
+    final profile = await session.signIn('nv01', 'demo-password');
     await tester.pumpWidget(
-      MaterialApp(home: AttendanceHistoryPage(session: session)),
+      MaterialApp(home: AttendanceHistoryPage(session: session, profile: profile)),
     );
     await tester.pumpAndSettle();
     expect(find.text('0 ngày'), findsOneWidget);

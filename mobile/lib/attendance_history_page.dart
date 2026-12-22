@@ -40,9 +40,14 @@ bool _isEnded(AttendanceHistoryShift entry, DateTime now) {
 }
 
 class AttendanceHistoryPage extends StatefulWidget {
-  const AttendanceHistoryPage({super.key, required this.session});
+  const AttendanceHistoryPage({
+    super.key,
+    required this.session,
+    required this.profile,
+  });
 
   final AttendanceSession session;
+  final EmployeeProfile profile;
 
   @override
   State<AttendanceHistoryPage> createState() => _AttendanceHistoryPageState();
@@ -141,7 +146,11 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
   Future<void> _explanations([AttendanceHistoryShift? entry]) async {
     final expired = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => ExplanationPage(session: widget.session, entry: entry),
+        builder: (_) => ExplanationPage(
+          session: widget.session,
+          profile: widget.profile,
+          entry: entry,
+        ),
       ),
     );
     if (!mounted) return;
