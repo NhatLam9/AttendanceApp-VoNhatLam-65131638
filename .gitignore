@@ -6,3 +6,6 @@
 *.suo
 /backend.Tests/bin/
 /backend.Tests/obj/
+
+# Local SQL Server database backups
+*.bak

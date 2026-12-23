@@ -27,6 +27,10 @@ API đăng nhập `POST /api/auth/login` nhận tối đa 10 yêu cầu trong m�
 
 Lần sai thứ 3 của cùng một tài khoản khóa đăng nhập 30 giây. Sau khi hết khóa, bộ đếm tiếp tục từ 3. Lần sai thứ 5 khóa 60 giây. Các yêu cầu trong thời gian khóa trả HTTP 423 và `Retry-After`; bộ đếm không tăng. Đăng nhập đúng, hết đợt khóa 60 giây, hoặc 15 phút không có lần sai mới sẽ bắt đầu lại chu kỳ. Bộ đếm theo tài khoản nằm trong bộ nhớ của tiến trình backend.
 
+## Sao lưu và khôi phục CSDL
+
+Dùng `database/backup-sql-express.ps1` để tạo bản sao lưu SQL Server Express. Xem [hướng dẫn sao lưu định kỳ và khôi phục CSDL](database/backup-restore.md).
+
 ## Đổi và đặt lại mật khẩu
 
 Trên Web Admin, mục **Tài khoản** hiển thị họ tên, mã nhân viên, phòng ban và chức vụ của người đang đăng nhập.
