@@ -1,3 +1,4 @@
+using AttendanceApp.Auth;
 using System.ComponentModel.DataAnnotations;
 using System.Data;
 using AttendanceApp.Data;
@@ -11,7 +12,7 @@ namespace AttendanceApp.Controllers;
 
 [ApiController]
 [Route("api/employees")]
-[Authorize(Roles = "ADMIN")]
+[Authorize(Policy = WebPermissions.Employees)]
 public sealed partial class EmployeesController(AttendanceDbContext db) : ControllerBase
 {
     [HttpGet("filters")]
@@ -50,7 +51,7 @@ public sealed partial class EmployeesController(AttendanceDbContext db) : Contro
             return Forbid();
         }
 
-        var employeeCode = request.EmployeeCode.Trim();
+        var employeeCode = OptionalText(request.EmployeeCode);
         var username = request.Username.Trim();
         var fullName = request.FullName.Trim();
         var email = OptionalText(request.Email);
@@ -71,6 +72,7 @@ public sealed partial class EmployeesController(AttendanceDbContext db) : Contro
 
         try
         {
+            employeeCode ??= await NextEmployeeCode(ct);
             var ids = await db.Database.SqlQuery<long>($"""
                 INSERT INTO dbo.employees
                     (employee_code, username, password_hash, full_name, email, phone,
@@ -90,6 +92,20 @@ public sealed partial class EmployeesController(AttendanceDbContext db) : Contro
         {
             return Problem(statusCode: StatusCodes.Status409Conflict,
                 detail: "Mã nhân viên hoặc tên đăng nhập đã tồn tại.");
+        }
+    }
+
+    private async Task<string> NextEmployeeCode(CancellationToken ct)
+    {
+        while (true)
+        {
+            var numbers = await db.Database.SqlQueryRaw<long>("""
+                SELECT NEXT VALUE FOR dbo.EmployeeDisplayCodeSequence AS [Value]
+                """).ToListAsync(ct);
+            var code = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"NV{numbers.Single():D3}");
+            if (!await db.Database.SqlQuery<long>($"""
+                SELECT id AS [Value] FROM dbo.employees WHERE employee_code = {code} AND deleted = 0
+                """).AnyAsync(ct)) return code;
         }
     }
 

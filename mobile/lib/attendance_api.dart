@@ -117,6 +117,7 @@ class AttendanceShift {
       locationLongitude = (json['locationLongitude'] as num).toDouble(),
       locationRadiusMeters = json['locationRadiusMeters'] as int,
       checkInOpen = json['checkInOpen'] as bool,
+      isOnLeave = json['isOnLeave'] == true,
       checkIn = AttendancePunch.read(json['checkIn']),
       checkOut = AttendancePunch.read(json['checkOut']);
 
@@ -130,6 +131,7 @@ class AttendanceShift {
   final double locationLongitude;
   final int locationRadiusMeters;
   final bool checkInOpen;
+  final bool isOnLeave;
   AttendancePunch? checkIn;
   AttendancePunch? checkOut;
 }
@@ -439,9 +441,9 @@ class AttendanceApi {
   Future<EmployeeProfile> employeeProfile(String access) async =>
       _decode(await _request('GET', '/api/auth/me', access: access), (json) {
         final data = json as Map<String, dynamic>;
-        if (data['role'] != 'EMPLOYEE') {
+        if (!const {'EMPLOYEE', 'MANAGER', 'HR'}.contains(data['role'])) {
           throw const ApiFailure(
-            'Ứng dụng dành cho tài khoản Nhân viên.',
+            'Tài khoản này chưa được phép sử dụng ứng dụng chấm công.',
             status: 403,
           );
         }

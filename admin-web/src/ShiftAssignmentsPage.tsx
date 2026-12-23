@@ -21,13 +21,13 @@ const columns: TableColumnsType<Assignment> = [
   { title: 'Điểm chấm công', dataIndex: 'locationName' },
 ]
 
-export default function ShiftAssignmentsPage({ accessToken, initialFilters }: { accessToken: string; initialFilters?: AssignmentDetailFilters }) {
+export default function ShiftAssignmentsPage({ accessToken, initialFilters, canEdit, openCreate }: { accessToken: string; canEdit: boolean; openCreate?: boolean; initialFilters?: AssignmentDetailFilters }) {
   const [form] = Form.useForm<AssignmentFilters>()
   const [initialValues] = useState<AssignmentFilters>(() => ({ ...currentDateRange('month'), ...initialFilters }))
   const [query, setQuery] = useState<AssignmentQuery>(() => ({ ...initialValues, page: 1, pageSize: 20 }))
   const [reload, setReload] = useState(0)
   const [view, setView] = useState<'list' | 'week'>('list')
-  const [createDate, setCreateDate] = useState<string>()
+  const [createDate, setCreateDate] = useState<string | undefined>(() => canEdit && openCreate ? todayInVietnam() : undefined)
   const [editTarget, setEditTarget] = useState<Assignment>()
   const [notice, setNotice] = useState('')
   const [selectedId, setSelectedId] = useState<number>()
@@ -45,7 +45,7 @@ export default function ShiftAssignmentsPage({ accessToken, initialFilters }: { 
   const selected = loading ? undefined : result.data?.items.find((row) => row.id === selectedId)
   const options = optionResult?.data
   const optionError = optionResult?.token === accessToken && optionResult.reload === reload ? optionResult.error : undefined
-  const canCreate = Boolean(options?.shifts.length && options.locations.length)
+  const canCreate = canEdit && Boolean(options?.shifts.length && options.locations.length)
   const error = listError || optionError
 
   useEffect(() => {
@@ -160,7 +160,7 @@ export default function ShiftAssignmentsPage({ accessToken, initialFilters }: { 
     <Card>
       <div className="catalog-heading">
         <Typography.Title id="screen-title" level={1}>Phân ca làm việc</Typography.Title>
-        <Space wrap size={[12, 8]}>
+        {canEdit && <Space wrap size={[12, 8]}>
           <Typography.Text type="secondary" aria-live="polite">
             {selected
               ? `${selected.employeeCode} · ${selected.shiftName} · ${displayDate(selected.workDate)}`
@@ -186,9 +186,9 @@ export default function ShiftAssignmentsPage({ accessToken, initialFilters }: { 
           <Button type="primary" disabled={!canCreate} onClick={() => beginCreate()}>
             Thêm phân ca
           </Button>
-        </Space>
+        </Space>}
       </div>
-      {options && !canCreate && <Alert className="portal-alert" type="info" showIcon
+      {canEdit && options && !canCreate && <Alert className="portal-alert" type="info" showIcon
         title="Cần có ca làm việc và điểm chấm công trước khi phân ca." />}
       <Form name="shiftAssignmentFilters" form={form} layout="vertical"
         initialValues={initialValues} onFinish={applyFilters}>
@@ -271,7 +271,7 @@ export default function ShiftAssignmentsPage({ accessToken, initialFilters }: { 
             setQuery((current) => ({ ...current, page: current.pageSize === pageSize ? page : 1, pageSize }))
           },
         }} />}
-      {deleteTarget && <Modal open title="Xóa lượt phân ca" okText="Xóa lượt phân ca" cancelText="Hủy"
+      {canEdit && deleteTarget && <Modal open title="Xóa lượt phân ca" okText="Xóa lượt phân ca" cancelText="Hủy"
         okButtonProps={{ danger: true }} cancelButtonProps={{ disabled: deleting }} confirmLoading={deleting}
         closable={!deleting} keyboard={!deleting} onOk={confirmDelete}
         onCancel={() => { if (!deletePending.current) setDeleteTarget(undefined) }}>
@@ -281,9 +281,9 @@ export default function ShiftAssignmentsPage({ accessToken, initialFilters }: { 
         </Typography.Paragraph>
         {deleteError && <Alert type="error" showIcon title={deleteError} />}
       </Modal>}
-      {editTarget && options && <ShiftAssignmentDialog accessToken={accessToken} options={options}
+      {canCreate && editTarget && options && <ShiftAssignmentDialog accessToken={accessToken} options={options}
         assignment={editTarget} onCancel={() => setEditTarget(undefined)} onSaved={edited} />}
-      {createDate && options && <ShiftAssignmentDialog accessToken={accessToken} options={options}
+      {canCreate && createDate && options && <ShiftAssignmentDialog accessToken={accessToken} options={options}
         defaultDate={createDate} onCancel={() => setCreateDate(undefined)} onSaved={saved} />}
     </Card>
   )

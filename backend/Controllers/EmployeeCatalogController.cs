@@ -1,3 +1,4 @@
+using AttendanceApp.Auth;
 using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Text.Json.Serialization;
@@ -10,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AttendanceApp.Controllers;
 
 [ApiController]
-[Authorize(Roles = "ADMIN")]
+[Authorize(Policy = WebPermissions.Catalog)]
 public abstract class EmployeeCatalogController(AttendanceDbContext db, EmployeeCatalogKind kind) : ControllerBase
 {
     // SQL identifiers come from fixed catalog definitions. Request values use SQL parameters.

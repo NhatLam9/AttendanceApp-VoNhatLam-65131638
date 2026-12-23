@@ -62,6 +62,28 @@ npm run dev
 
 Mở địa chỉ Vite in ra. Vite chuyển tiếp `/api` đến `http://localhost:5175` mặc định. Có thể đặt biến môi trường `ATTENDANCE_API_TARGET` để đổi backend khi phát triển. Thử đăng nhập bằng tài khoản quản trị đã thiết lập trong cơ sở dữ liệu.
 
+### Dashboard và phân quyền Web Admin
+
+Chạy `database/14_web_permissions.sql` sau các bản cập nhật hiện có và trước khi khởi động backend mới. Cấu hình quyền dùng một cột JSON trong `roles`. Tài khoản vẫn nằm trong `employees` và được gán vai trò bằng `role_id`. Danh mục chức năng và thao tác được định nghĩa trong backend. CSDL giữ 16 bảng, không thêm khóa ngoại.
+
+Sau đăng nhập, mục **Tổng quan** hiển thị số liệu và thao tác nhanh theo quyền. Mặc định HR xem toàn bộ phòng ban, Quản lý xem phòng ban của mình. Admin vào **Phân quyền** để thêm vai trò và cấp quyền, sau đó vào **Nhân sự** để gán vai trò cho tài khoản. Admin hệ thống giữ quyền quản trị tài khoản và phân quyền. API kiểm tra quyền hiện hành theo phiên ở mỗi yêu cầu, Web tải lại danh sách quyền khi cửa sổ được lấy lại tiêu điểm hoặc phiên được làm mới.
+
+### Mã đơn và luồng duyệt
+
+Dừng backend, sao lưu CSDL, rồi chạy `database/15_request_display_codes.sql` sau bản `14_web_permissions.sql`. Script đổi mã đơn hiện có sang mẫu `GT-yyMMdd-0001` (giải trình) hoặc `NP-yyMMdd-0001` (nghỉ phép). Ngày trong mã là ngày tạo đơn theo giờ Việt Nam. Dãy số dùng chung, tăng liên tục và có thể có khoảng trống. Mã cũ vẫn tìm được trên lịch sử đơn và Web Admin để đối chiếu PDF/QR từng phát hành. ID đơn và liên kết dữ liệu giữ nguyên.
+
+Web Admin tạo mã `NV001` trở đi khi thêm nhân viên mới, nối tiếp dãy mã `NV` đã dùng. Mã, phòng ban và chức vụ của tài khoản hiện có giữ nguyên.
+
+Tài khoản Nhân viên, Quản lý phòng ban và HR có thể nộp đơn cá nhân trên Flutter. Đơn của người có vai trò Quản lý phòng ban hoặc chức vụ Trưởng phòng/Giám đốc do HR được cấp quyền xử lý. Người nộp không thể duyệt hoặc từ chối đơn của chính mình. Phạm vi phòng ban vẫn do quyền được cấp quyết định.
+
+Mục **Báo cáo** trên Web Admin mở biểu mẫu xuất bảng công theo kỳ. Badge **Đơn từ** chỉ đếm các đơn chờ mà tài khoản đang đăng nhập được xử lý.
+
+### Xung đột chấm công và email nghỉ phép
+
+Đơn đang chờ hoặc bị từ chối không chặn chấm công. Khi duyệt đơn, backend kiểm tra lượt vào và ra trong khoảng nghỉ. Nếu có lượt đã ghi, API báo xung đột để người duyệt đối chiếu. Ngày nghỉ đã duyệt chặn chấm công vào và ra. Lịch làm việc và các báo cáo vẫn có thể hiển thị ca với trạng thái nghỉ phép.
+
+Khi đơn nghỉ phép được duyệt hoặc từ chối, backend lưu thông báo app cùng một mục chờ gửi email. Tiến trình nền sử dụng cấu hình SMTP `PasswordEmail` và gửi email kết quả kèm mã đơn đến địa chỉ hồ sơ của người nộp. Khi SMTP chưa được cấu hình, thông báo app vẫn hoạt động và email vẫn nằm trong hàng đợi. Email có địa chỉ hợp lệ được thử gửi tối đa bốn lần.
+
 ## Mobile
 
 Cài Flutter SDK 3.50.2 và công cụ Android của Android Studio, sau đó chạy `flutter doctor`.

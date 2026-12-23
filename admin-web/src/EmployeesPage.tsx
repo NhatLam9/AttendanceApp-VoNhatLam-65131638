@@ -1,3 +1,4 @@
+import { roleDisplayName } from './roleDisplayName'
 import { useEffect, useState } from 'react'
 import { Alert, Button, Card, Dropdown, Input, Select, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType, TableProps } from 'antd'
@@ -7,7 +8,6 @@ import type { EmployeeAction } from './EmployeeActionModal'
 import EmployeeProfileModal from './EmployeeProfileModal'
 import { employeeActionError, getEmployee, getEmployeeFilters, getEmployees } from './employees'
 import type { Employee, EmployeeDetailFilters, EmployeeDetails, EmployeeFilters, EmployeePage, EmployeeQuery, EmployeeSort } from './employees'
-import { selectableTableRows } from './selectableTableRows'
 
 const defaultQuery: EmployeeQuery = {
   page: 1,
@@ -197,20 +197,25 @@ export default function EmployeesPage({ accessToken, currentEmployeeId, initialF
     { title: 'Mã NV', dataIndex: 'employeeCode', key: 'employeeCode', sorter: true,
       sortOrder: sortOrder('employeeCode'), width: 115 },
     { title: 'Họ và tên', dataIndex: 'fullName', key: 'fullName', sorter: true,
-      sortOrder: sortOrder('fullName'), width: 200 },
+      sortOrder: sortOrder('fullName'), width: 200,
+      render: (name: string, employee) => <Button type="link" className="employee-name-link"
+        disabled={loading || loadingDetails} aria-pressed={selected?.id === employee.id} onClick={() =>
+          setSelection((current) => current?.id === employee.id && current.query === query ? undefined : { id: employee.id, query })}>
+        {name}
+      </Button> },
     { title: 'Tên đăng nhập', dataIndex: 'username', width: 130 },
     { title: 'Phòng ban', dataIndex: 'departmentName', key: 'departmentName', sorter: true,
       sortOrder: sortOrder('departmentName'), width: 210, render: (name: string | null) => name ?? '—' },
     { title: 'Chức vụ', dataIndex: 'positionName', width: 140, render: (name: string | null) => name ?? '—' },
-    { title: 'Vai trò', dataIndex: 'roleName', width: 165, render: (name: string | null) => name ?? '—' },
-    { title: 'Trạng thái', dataIndex: 'isLocked', width: 145,
+    { title: 'Vai trò', dataIndex: 'roleName', width: 165, render: (name: string | null, row) => roleDisplayName(row.roleCode, name) },
+    { title: 'Trạng thái', dataIndex: 'isLocked', width: 145, fixed: 'right',
       render: (locked: boolean) => <Tag color={locked ? 'warning' : 'success'}>{locked ? 'Đã khóa' : 'Đang hoạt động'}</Tag> },
   ]
 
   return (
     <Card className="employees-card">
       <div className="employees-heading">
-        <Typography.Title id="screen-title" level={1}>Nhân sự</Typography.Title>
+        <Typography.Title id="screen-title" level={1}>Nhân viên & tài khoản</Typography.Title>
         <div className="employee-toolbar">
           <Typography.Text type="secondary" aria-live="polite">
             {selected ? `${selected.employeeCode} · ${selected.fullName}` : 'Chọn một nhân viên để thao tác'}
@@ -280,7 +285,7 @@ export default function EmployeesPage({ accessToken, currentEmployeeId, initialF
           Vai trò
           <Select aria-label="Vai trò" value={query.roleCode} allowClear disabled={!filters}
             placeholder="Tất cả vai trò" onChange={(roleCode) => changeFilters({ roleCode })}
-            options={filters?.roles.map(({ code, name }) => ({ value: code, label: name }))} />
+            options={filters?.roles.map(({ code, name }) => ({ value: code, label: roleDisplayName(code, name) }))} />
         </label>
         <label>
           Trạng thái
@@ -297,12 +302,8 @@ export default function EmployeesPage({ accessToken, currentEmployeeId, initialF
       )}
       <Table<Employee> rowKey="id" dataSource={result?.items ?? []}
         loading={loading || loadingDetails} onChange={handleTableChange} scroll={{ x: 1150 }}
-        {...selectableTableRows({
-          columns, selectedId: selected?.id, disabled: loading || loadingDetails,
-          rowLabel: (employee) => `${employee.employeeCode} · ${employee.fullName}`,
-          onToggle: ({ id }) => setSelection((current) =>
-            current?.id === id && current.query === query ? undefined : { id, query }),
-        })}
+        columns={columns}
+        rowClassName={(employee) => selected?.id === employee.id ? 'ant-table-row-selected' : ''}
         sortDirections={['ascend', 'descend', 'ascend']}
         locale={{ emptyText: listError ? 'Chưa tải được dữ liệu' : loading ? 'Đang tải…' : 'Không tìm thấy nhân viên' }}
         pagination={{

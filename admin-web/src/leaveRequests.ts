@@ -11,7 +11,10 @@ type RequestStatus = keyof typeof requestStatuses
 
 type ReviewRequestSummary = {
   id: number
+  employeeId: number
+  requiresHr: boolean
   requestCode: string
+  createdUtc: string
   employeeCode: string
   employeeName: string
   departmentName: string | null

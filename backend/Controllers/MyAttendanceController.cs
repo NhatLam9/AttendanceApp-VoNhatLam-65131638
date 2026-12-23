@@ -1,3 +1,4 @@
+using AttendanceApp.Auth;
 using System.Buffers;
 using System.ComponentModel.DataAnnotations;
 using System.Data;
@@ -15,7 +16,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AttendanceApp.Controllers;
 
 [ApiController]
-[Authorize(Roles = "EMPLOYEE")]
+[Authorize(Roles = StaffSelfService.Roles)]
 [Route("api/me/attendance")]
 public sealed class MyAttendanceController(AttendanceDbContext db, IConfiguration configuration) : ControllerBase
 {
@@ -28,12 +29,13 @@ public sealed class MyAttendanceController(AttendanceDbContext db, IConfiguratio
 
         var vietnamNow = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7));
         var workDate = DateOnly.FromDateTime(vietnamNow.DateTime);
-        var rows = await db.Database.SqlQuery<AttendanceShift>($"""
+        const string scheduleSql = $$"""
             SELECT a.id AS Id, s.shift_name AS ShiftName, s.start_time AS StartTime, s.end_time AS EndTime,
                    l.location_name AS LocationName, l.address AS Address, l.latitude AS LocationLatitude,
                    l.longitude AS LocationLongitude, l.radius_m AS LocationRadiusMeters,
                    ci.check_time AS CheckInUtc, ci.status AS CheckInStatus, ci.late_minutes AS LateMinutes,
-                   co.check_time AS CheckOutUtc, co.status AS CheckOutStatus
+                   co.check_time AS CheckOutUtc, co.status AS CheckOutStatus,
+                   {{ApprovedLeaveCalendar.IsOnLeave}}
             FROM dbo.shift_assignments AS a
             JOIN dbo.shifts AS s ON s.id = a.shift_id AND s.deleted = 0
             JOIN dbo.work_locations AS l ON l.id = a.work_location_id AND l.deleted = 0
@@ -51,8 +53,9 @@ public sealed class MyAttendanceController(AttendanceDbContext db, IConfiguratio
                   AND log.check_type = 'OUT' AND log.deleted = 0
                 ORDER BY log.check_time, log.id
             ) AS co
-            WHERE a.employee_id = {employeeId} AND a.work_date = {workDate} AND a.deleted = 0
-            """).OrderBy(row => row.StartTime).ThenBy(row => row.Id).ToListAsync(ct);
+            WHERE a.employee_id = {0} AND a.work_date = {1} AND a.deleted = 0
+            """;
+        var rows = await db.Database.SqlQueryRaw<AttendanceShift>(scheduleSql, employeeId, workDate).OrderBy(row => row.StartTime).ThenBy(row => row.Id).ToListAsync(ct);
 
         return new AttendanceToday(workDate, RequiresQr, rows.Select(row => new AttendanceShiftStatus(
             row.Id, row.ShiftName, row.StartTime, row.EndTime, row.LocationName, row.Address,
@@ -61,7 +64,7 @@ public sealed class MyAttendanceController(AttendanceDbContext db, IConfiguratio
                 ? new AttendancePunch(inStatus, AsUtc(checkIn), row.LateMinutes.GetValueOrDefault()) : null,
             row.CheckOutUtc is DateTime checkOut && row.CheckOutStatus is string outStatus
                 ? new AttendancePunch(outStatus, AsUtc(checkOut), 0) : null,
-            TimeOnly.FromDateTime(vietnamNow.DateTime) < row.EndTime)).ToList());
+            !row.IsOnLeave && TimeOnly.FromDateTime(vietnamNow.DateTime) < row.EndTime, row.IsOnLeave)).ToList());
     }
 
     [HttpPost("{assignmentId:long:min(1)}")]
@@ -82,20 +85,31 @@ public sealed class MyAttendanceController(AttendanceDbContext db, IConfiguratio
 
         try
         {
-            // Lock the assignment for the read/check/write sequence, including simultaneous IN and OUT requests.
+            // Use the same employee-first lock order as leave review so approval and punches cannot cross.
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-            var shift = await db.Database.SqlQuery<AttendanceLocation>($"""
+            if (!await db.Database.SqlQuery<long>($"""
+                SELECT id AS [Value] FROM dbo.employees WITH (UPDLOCK, HOLDLOCK)
+                WHERE id = {employeeId} AND deleted = 0 AND is_locked = 0
+                """).AnyAsync(ct)) return Forbid();
+
+            const string shiftSql = $$"""
                 SELECT s.start_time AS StartTime, s.end_time AS EndTime, s.late_grace_min AS LateGrace,
                        s.early_leave_grace_min AS EarlyGrace, l.id AS LocationId, l.latitude AS Latitude,
-                       l.longitude AS Longitude, l.radius_m AS RadiusM, l.qr_secret AS QrSecret
+                       l.longitude AS Longitude, l.radius_m AS RadiusM, l.qr_secret AS QrSecret,
+                       {{ApprovedLeaveCalendar.IsOnLeave}}
                 FROM dbo.shift_assignments AS a WITH (UPDLOCK, HOLDLOCK)
                 JOIN dbo.shifts AS s ON s.id = a.shift_id AND s.deleted = 0
                 JOIN dbo.work_locations AS l ON l.id = a.work_location_id AND l.deleted = 0
-                WHERE a.id = {assignmentId} AND a.employee_id = {employeeId}
-                  AND a.work_date = {workDate} AND a.deleted = 0
-                """).SingleOrDefaultAsync(ct);
+                WHERE a.id = {0} AND a.employee_id = {1}
+                  AND a.work_date = {2} AND a.deleted = 0
+                """;
+            var shift = await db.Database.SqlQueryRaw<AttendanceLocation>(shiftSql, assignmentId, employeeId, workDate)
+                .SingleOrDefaultAsync(ct);
             if (shift is null)
                 return Problem(statusCode: 404, detail: "Không tìm thấy ca được phân cho bạn trong ngày hôm nay.");
+
+            if (shift.IsOnLeave)
+                return Problem(statusCode: 409, detail: "Ca này thuộc ngày nghỉ phép đã duyệt.");
 
             var punches = await db.Database.SqlQuery<RecordedPunch>($"""
                 SELECT check_type AS CheckType, check_time AS CheckTime
@@ -151,10 +165,10 @@ public sealed class MyAttendanceController(AttendanceDbContext db, IConfiguratio
     private sealed record AttendanceShift(long Id, string ShiftName, TimeOnly StartTime, TimeOnly EndTime,
         string LocationName, string? Address, decimal LocationLatitude, decimal LocationLongitude,
         int LocationRadiusMeters, DateTime? CheckInUtc, string? CheckInStatus, int? LateMinutes,
-        DateTime? CheckOutUtc, string? CheckOutStatus);
+        DateTime? CheckOutUtc, string? CheckOutStatus, bool IsOnLeave);
 
     private sealed record AttendanceLocation(TimeOnly StartTime, TimeOnly EndTime, int LateGrace, int EarlyGrace,
-        long LocationId, decimal Latitude, decimal Longitude, int RadiusM, string QrSecret);
+        long LocationId, decimal Latitude, decimal Longitude, int RadiusM, string QrSecret, bool IsOnLeave);
 
     private sealed record RecordedPunch(string CheckType, DateTime CheckTime);
 }
@@ -173,6 +187,6 @@ public sealed record AttendanceToday(DateOnly WorkDate, bool RequiresQr, IReadOn
 
 public sealed record AttendanceShiftStatus(long Id, string ShiftName, TimeOnly StartTime, TimeOnly EndTime,
     string LocationName, string? Address, decimal LocationLatitude, decimal LocationLongitude,
-    int LocationRadiusMeters, AttendancePunch? CheckIn, AttendancePunch? CheckOut, bool CheckInOpen);
+    int LocationRadiusMeters, AttendancePunch? CheckIn, AttendancePunch? CheckOut, bool CheckInOpen, bool IsOnLeave = false);
 
 public sealed record AttendancePunch(string Status, DateTimeOffset CheckTime, int LateMinutes, bool IsAdjusted = false);

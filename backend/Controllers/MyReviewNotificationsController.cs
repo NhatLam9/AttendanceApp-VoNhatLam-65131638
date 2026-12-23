@@ -1,3 +1,4 @@
+using AttendanceApp.Auth;
 using System.ComponentModel.DataAnnotations;
 using AttendanceApp.Data;
 using Microsoft.AspNetCore.Authorization;
@@ -7,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AttendanceApp.Controllers;
 
 [ApiController]
-[Authorize(Roles = "EMPLOYEE")]
+[Authorize(Roles = StaffSelfService.Roles)]
 [Route("api/me/review-notifications")]
 public sealed class MyReviewNotificationsController(AttendanceDbContext db) : ControllerBase
 {

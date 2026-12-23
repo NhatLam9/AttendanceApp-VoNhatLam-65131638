@@ -1,3 +1,4 @@
+import { roleDisplayName } from './roleDisplayName'
 import { useRef, useState } from 'react'
 import { Alert, Form, Input, Modal, Select } from 'antd'
 import { createEmployee, employeeActionError, updateEmployee } from './employees'
@@ -39,7 +40,6 @@ export default function EmployeeProfileModal({ accessToken, filters, employee, o
       } else {
         const created = await createEmployee(accessToken, {
           ...profile,
-          employeeCode: values.employeeCode.trim(),
           username: values.username.trim(),
           password: values.password,
         })
@@ -67,9 +67,8 @@ export default function EmployeeProfileModal({ accessToken, filters, employee, o
           phone: employee.phone ?? undefined,
         } : { roleId: filters.roles.find((role) => role.code === 'EMPLOYEE')?.id }}>
         <div className="employee-form-fields">
-          <Form.Item name="employeeCode" label="Mã nhân viên"
-            rules={[{ required: true, whitespace: true, max: 30, message: 'Nhập mã nhân viên tối đa 30 ký tự.' }]}>
-            <Input maxLength={30} readOnly={Boolean(employee)} />
+          <Form.Item name="employeeCode" label="Mã nhân viên">
+            <Input readOnly placeholder="Tự sinh khi lưu" />
           </Form.Item>
           <Form.Item name="fullName" label="Họ và tên"
             rules={[{ required: true, whitespace: true, max: 150, message: 'Nhập họ và tên tối đa 150 ký tự.' }]}>
@@ -100,7 +99,7 @@ export default function EmployeeProfileModal({ accessToken, filters, employee, o
           </Form.Item>
           <Form.Item name="roleId" label="Vai trò" rules={[{ required: true, message: 'Chọn vai trò.' }]}>
             <Select placeholder="Chọn vai trò" disabled={ownAccount || saving}
-              options={filters.roles.map(({ id, name }) => ({ value: id, label: name }))} />
+              options={filters.roles.map(({ id, code, name }) => ({ value: id, label: roleDisplayName(code, name) }))} />
           </Form.Item>
         </div>
       </Form>

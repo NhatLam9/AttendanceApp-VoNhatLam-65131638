@@ -21,7 +21,7 @@ const actions: Record<string, { label: string; color: string }> = {
 const tables: Record<string, string> = {
   employees: 'Nhân sự', departments: 'Phòng ban', positions: 'Chức vụ',
   request_types: 'Loại đơn', shifts: 'Ca làm việc', work_locations: 'Điểm chấm công',
-  shift_assignments: 'Phân ca', requests: 'Đơn từ', attendance_logs: 'Chấm công',
+  roles: 'Vai trò', shift_assignments: 'Phân ca', requests: 'Đơn từ', attendance_logs: 'Chấm công',
 }
 
 const fields: Record<string, string> = {

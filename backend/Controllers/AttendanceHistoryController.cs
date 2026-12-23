@@ -1,3 +1,4 @@
+using AttendanceApp.Auth;
 using System.ComponentModel.DataAnnotations;
 using AttendanceApp.Data;
 using AttendanceApp.Reports;
@@ -8,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AttendanceApp.Controllers;
 
 [ApiController]
-[Authorize(Roles = "ADMIN,HR,MANAGER")]
+[Authorize(Policy = WebPermissions.Attendance)]
 [Route("api/attendance-history")]
 public sealed class AttendanceHistoryController(AttendanceDbContext db) : ControllerBase
 {
@@ -22,6 +23,7 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
         return Ok(await Load(query, scope.DepartmentId, ct));
     }
 
+    [Authorize(Policy = WebPermissions.ExportAttendance)]
     [HttpGet("export/{format}")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Export(string format, [FromQuery] AttendanceHistoryQuery query, CancellationToken ct)
@@ -40,6 +42,7 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
     }
 
+    [Authorize(Policy = WebPermissions.ExportAttendance)]
     [HttpGet("matrix/{format}")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> ExportMatrix(string format, [FromQuery] AttendanceMatrixQuery query, CancellationToken ct)

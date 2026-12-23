@@ -1,3 +1,4 @@
+using AttendanceApp.Auth;
 using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Text.Json.Serialization;
@@ -11,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AttendanceApp.Controllers;
 
 [ApiController]
-[Authorize(Roles = "EMPLOYEE")]
+[Authorize(Roles = StaffSelfService.Roles)]
 [Route("api/requests/leave")]
 public sealed class LeaveRequestsController(AttendanceDbContext db) : ControllerBase
 {
@@ -26,14 +27,16 @@ public sealed class LeaveRequestsController(AttendanceDbContext db) : Controller
         if (query.From is { } from) rows = rows.Where(row => row.ToDate >= from);
         if (query.To is { } to) rows = rows.Where(row => row.FromDate <= to);
         if (query.Keyword?.Trim() is { Length: > 0 } keyword)
-            rows = rows.Where(row => row.RequestCode.Contains(keyword));
+            rows = rows.Where(row => row.RequestCode.Contains(keyword) ||
+                (row.LegacyRequestCode != null && row.LegacyRequestCode.Contains(keyword)));
         return await rows.OrderByDescending(row => row.Id).ToListAsync(ct);
     }
 
     private IQueryable<EmployeeLeaveRequest> OwnRequests(long employeeId) =>
         db.Database.SqlQuery<EmployeeLeaveRequest>($"""
             SELECT r.id AS Id, r.request_code AS RequestCode, r.from_date AS FromDate, r.to_date AS ToDate,
-                   r.leave_days AS LeaveDays, r.reason AS Reason, r.status AS Status, r.reject_reason AS RejectReason
+                   r.leave_days AS LeaveDays, r.reason AS Reason, r.status AS Status, r.reject_reason AS RejectReason,
+                   r.legacy_request_code AS LegacyRequestCode
             FROM dbo.requests AS r
             JOIN dbo.request_types AS t ON t.id = r.request_type_id
             WHERE r.employee_id = {employeeId} AND r.deleted = 0 AND t.type_code = N'LEAVE'
@@ -171,14 +174,14 @@ public sealed class LeaveRequestsController(AttendanceDbContext db) : Controller
                     return ConflictDetail("Quỹ phép còn khả dụng không đủ sau khi tính các đơn đang chờ duyệt.");
             }
 
-            var requestCode = $"REQ-{Guid.NewGuid():N}"[..28];
+            var (requestCode, createdUtc) = await RequestDisplayCodes.CreateAsync(db, "NP", ct);
             var ids = await db.Database.SqlQuery<long>($"""
                 INSERT INTO dbo.requests
                     (request_code, employee_id, request_type_id, from_date, to_date, leave_days, reason,
-                     status, created_user, updated_user)
+                     status, created_date, created_user, updated_user)
                 OUTPUT INSERTED.id AS [Value]
                 VALUES ({requestCode}, {employeeId}, {type.Id}, {from}, {to}, {leaveDays}, {reason},
-                        'Pending', {employeeId}, {employeeId})
+                        'Pending', {createdUtc}, {employeeId}, {employeeId})
                 """).ToListAsync(ct);
 
             var id = ids.Single();
@@ -200,7 +203,7 @@ public sealed class LeaveRequestsController(AttendanceDbContext db) : Controller
             SELECT e.id AS [Value]
             FROM dbo.employees AS e WITH (UPDLOCK, HOLDLOCK)
             JOIN dbo.roles AS r ON r.id = e.role_id AND r.deleted = 0
-            WHERE e.id = {employeeId} AND e.deleted = 0 AND e.is_locked = 0 AND r.role_code = N'EMPLOYEE'
+            WHERE e.id = {employeeId} AND e.deleted = 0 AND e.is_locked = 0 AND r.role_code IN (N'EMPLOYEE', N'MANAGER', N'HR')
             """).AnyAsync(ct);
 
     private ObjectResult LeaveNotFound() =>
@@ -234,4 +237,4 @@ public sealed record LeaveRequestCreated(long Id, string RequestCode, DateOnly F
     int LeaveDays, string Status);
 
 public sealed record EmployeeLeaveRequest(long Id, string RequestCode, DateOnly FromDate, DateOnly ToDate,
-    decimal LeaveDays, string Reason, string Status, string? RejectReason);
+    decimal LeaveDays, string Reason, string Status, string? RejectReason, string? LegacyRequestCode = null);

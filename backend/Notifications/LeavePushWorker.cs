@@ -69,7 +69,7 @@ internal sealed class LeavePushWorker(IServiceScopeFactory scopes, FirebaseMessa
             JOIN dbo.roles AS r ON r.id = e.role_id
             WHERE d.employee_id = {item.EmployeeId} AND d.deleted = 0 AND s.deleted = 0
               AND s.revoked_date IS NULL AND s.expires_date > SYSUTCDATETIME()
-              AND e.deleted = 0 AND e.is_locked = 0 AND r.deleted = 0 AND r.role_code = 'EMPLOYEE'
+              AND e.deleted = 0 AND e.is_locked = 0 AND r.deleted = 0 AND r.role_code IN ('EMPLOYEE', 'MANAGER', 'HR')
             """).ToListAsync(ct);
 
         // A processed queue entry is not proof of delivery. Retry if no active device is registered.

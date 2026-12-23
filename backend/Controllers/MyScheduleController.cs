@@ -1,3 +1,4 @@
+using AttendanceApp.Auth;
 using AttendanceApp.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -6,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AttendanceApp.Controllers;
 
 [ApiController]
-[Authorize(Roles = "EMPLOYEE")]
+[Authorize(Roles = StaffSelfService.Roles)]
 [Route("api/me/schedule")]
 public sealed class MyScheduleController(AttendanceDbContext db) : ControllerBase
 {

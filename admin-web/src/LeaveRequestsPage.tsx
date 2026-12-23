@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Card, ConfigProvider, Descriptions, Form, Input, Modal, Select, Space, Table, Tag, Typography } from 'antd'
+import { Alert, Button, Card, ConfigProvider, DatePicker, Descriptions, Form, Input, Modal, Select, Space, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { ApiError } from './api'
 import { reviewError, requestStatuses, listReviewRequests, reviewRequest } from './leaveRequests'
@@ -11,7 +11,12 @@ import type { LeaveRequest, ReviewKind, ReviewQuery, ReviewRequest } from './lea
 const formatDate = (value: string) => value.split('-').reverse().join('/')
 const formatDays = new Intl.NumberFormat('vi-VN')
 const clock = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const sentTime = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' })
 const vietnamTime = (value: string | null) => value ? clock.format(new Date(value)) : 'Chưa ghi nhận'
+
+function requestedHours(row: { checkType: 'IN' | 'OUT'; requestedUtc: string; requestedOutUtc?: string | null }) {
+  return `${row.checkType === 'IN' ? 'Vào' : 'Ra'} ${vietnamTime(row.requestedUtc)}${row.requestedOutUtc ? ` · Ra ${vietnamTime(row.requestedOutUtc)}` : ''}`
+}
 
 function period(row: LeaveRequest) {
   const start = formatDate(row.fromDate)
@@ -23,18 +28,21 @@ function statusTag(status: LeaveRequest['status']) {
   return <Tag color={color}>{label}</Tag>
 }
 
-export default function LeaveRequestsPage({ accessToken, kind, canChooseDepartment }: {
+export default function LeaveRequestsPage({ accessToken, kind, canChooseDepartment, canReview, initialKeyword, onReviewed, employeeId, isHr }: {
   accessToken: string
   kind: ReviewKind
   canChooseDepartment: boolean
+  canReview: boolean
+  initialKeyword?: string
+  onReviewed: () => void
+  employeeId: string
+  isHr: boolean
 }) {
   const title = kind === 'leave' ? 'Đơn nghỉ phép' : 'Đơn giải trình'
   const noun = kind === 'leave' ? 'đơn nghỉ phép' : 'đơn giải trình'
-  const [query, setQuery] = useState<ReviewQuery>({ page: 1, pageSize: 20, status: 'Pending' })
-  const [keywordDraft, setKeywordDraft] = useState('')
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
-  const [filterError, setFilterError] = useState('')
+  const [query, setQuery] = useState<ReviewQuery>({ page: 1, pageSize: 20, status: 'Pending', keyword: initialKeyword })
+  const [keywordDraft, setKeywordDraft] = useState(initialKeyword ?? '')
+  const [dateReset, setDateReset] = useState(0)
   const [departmentAttempt, setDepartmentAttempt] = useState(0)
   const [departmentResult, setDepartmentResult] = useState<{
     accessToken: string; attempt: number; items?: AssignmentOptions['departments']; failed?: boolean
@@ -113,20 +121,9 @@ export default function LeaveRequestsPage({ accessToken, kind, canChooseDepartme
     }
   }, [accessToken, kind, noun, query])
 
-  function applyDates() {
-    if (from && to && from > to) {
-      setFilterError('Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.')
-      return
-    }
-    setFilterError('')
-    setQuery((previous) => ({ ...previous, from: from || undefined, to: to || undefined, page: 1 }))
-  }
-
   function clearFilters() {
     setKeywordDraft('')
-    setFrom('')
-    setTo('')
-    setFilterError('')
+    setDateReset((value) => value + 1)
     setQuery(({ pageSize }) => ({ page: 1, pageSize }))
   }
 
@@ -140,8 +137,12 @@ export default function LeaveRequestsPage({ accessToken, kind, canChooseDepartme
     setSelected(row)
   }
 
+  function mayReview(row: ReviewRequest) {
+    return canReview && row.status === 'Pending' && String(row.employeeId) !== employeeId && (!row.requiresHr || isHr)
+  }
+
   async function submit(reason?: string) {
-    if (!selected || inFlight.current) return
+    if (!selected || !mayReview(selected) || inFlight.current) return
     inFlight.current = true
     setProcessing(true)
     setDialogError('')
@@ -150,6 +151,7 @@ export default function LeaveRequestsPage({ accessToken, kind, canChooseDepartme
       await reviewRequest(kind, accessToken, selected.id, reason)
       setNotice(reason === undefined ? `Đã duyệt đơn ${selected.requestCode}.` : `Đã từ chối đơn ${selected.requestCode}.`)
       setSelected(undefined)
+      onReviewed()
       reload()
     } catch (failure: unknown) {
       setDialogError(await reviewError(failure, 'Chưa xác nhận được kết quả. Hãy tải lại danh sách để kiểm tra.'))
@@ -161,16 +163,18 @@ export default function LeaveRequestsPage({ accessToken, kind, canChooseDepartme
   }
 
   const columns: TableColumnsType<ReviewRequest> = [
-    { title: 'Mã đơn', dataIndex: 'requestCode' },
+    { title: 'Mã đơn', dataIndex: 'requestCode', width: 155 },
+    { title: 'Ngày gửi', dataIndex: 'createdUtc', width: 140, render: (value: string) => sentTime.format(new Date(value)) },
     { title: 'Nhân viên', key: 'employee', render: (_, row) => `${row.employeeCode} · ${row.employeeName}` },
     { title: 'Phòng ban', dataIndex: 'departmentName', render: (name) => name ?? '—' },
     { title: kind === 'leave' ? 'Thời gian nghỉ' : 'Ngày làm', key: 'period',
       render: (_, row) => 'workDate' in row ? formatDate(row.workDate) : period(row) },
     { title: kind === 'leave' ? 'Số ngày' : 'Giờ đề nghị', key: 'amount',
-      render: (_, row) => 'checkType' in row ? `${row.checkType} ${vietnamTime(row.requestedUtc)}${row.requestedOutUtc ? ' · OUT ' + vietnamTime(row.requestedOutUtc) : ''}` : formatDays.format(row.leaveDays) },
+      render: (_, row) => 'checkType' in row ? requestedHours(row) : formatDays.format(row.leaveDays) },
+    { title: 'Lý do', dataIndex: 'reason', ellipsis: true, width: 180 },
     { title: 'Trạng thái', dataIndex: 'status', render: statusTag },
     { title: 'Thao tác', key: 'action', render: (_, row) => <Button onClick={() => open(row)}>
-      {row.status === 'Pending' ? 'Xem và xử lý' : 'Xem chi tiết'}
+      {mayReview(row) ? 'Xem và xử lý' : 'Xem chi tiết'}
     </Button> },
   ]
 
@@ -178,7 +182,7 @@ export default function LeaveRequestsPage({ accessToken, kind, canChooseDepartme
     <Typography.Title id="screen-title" level={2}>{title}</Typography.Title>
     <Card>
       <Space wrap>
-        <Input.Search aria-label={`Tìm ${noun}`} placeholder="Mã đơn, mã hoặc tên nhân viên" maxLength={150}
+        <Input.Search className="review-search" aria-label={`Tìm ${noun}`} placeholder="Mã đơn, mã hoặc tên nhân viên" maxLength={150}
           value={keywordDraft} onChange={(event) => setKeywordDraft(event.target.value)}
           allowClear onSearch={(keyword) => setQuery((previous) => ({ ...previous, keyword: keyword.trim(), page: 1 }))} />
         <Select aria-label="Lọc trạng thái đơn" style={{ minWidth: 150 }} value={query.status ?? 'all'}
@@ -194,37 +198,28 @@ export default function LeaveRequestsPage({ accessToken, kind, canChooseDepartme
           options={departments?.items?.map(({ id, name }) => ({ label: name, value: id }))}
           showSearch={{ optionFilterProp: 'label' }}
           onChange={(departmentId) => setQuery((previous) => ({ ...previous, departmentId, page: 1 }))} />}
+        <DatePicker.RangePicker key={dateReset} format="DD/MM/YYYY" allowEmpty={[true, true]}
+          placeholder={[kind === 'leave' ? 'Ngày nghỉ từ' : 'Ngày làm từ', 'Đến ngày']}
+          onChange={(range) => setQuery((previous) => ({
+            ...previous, page: 1, from: range?.[0]?.format('YYYY-MM-DD'), to: range?.[1]?.format('YYYY-MM-DD'),
+          }))} />
         <Button onClick={reload}>Tải lại</Button>
+        <Button type="text" onClick={clearFilters}>Xóa bộ lọc</Button>
       </Space>
       {canChooseDepartment && departments?.failed && <Alert type="warning" showIcon
         title="Không tải được danh sách phòng ban."
         action={<Button size="small" onClick={() => setDepartmentAttempt((attempt) => attempt + 1)}>Thử lại</Button>} />}
-      <Form layout="vertical" onFinish={applyDates} style={{ marginTop: 12 }}>
-        <Space wrap align="end">
-          <Form.Item label={kind === 'leave' ? 'Ngày nghỉ từ' : 'Ngày làm từ'} htmlFor="review-from" style={{ marginBottom: 0 }}>
-            <Input id="review-from" type="date" value={from}
-              onChange={(event) => { setFrom(event.target.value); setFilterError('') }} />
-          </Form.Item>
-          <Form.Item label="Đến ngày" htmlFor="review-to" style={{ marginBottom: 0 }}>
-            <Input id="review-to" type="date" value={to}
-              onChange={(event) => { setTo(event.target.value); setFilterError('') }} />
-          </Form.Item>
-          <Button type="primary" htmlType="submit">Áp dụng khoảng ngày</Button>
-          <Button type="text" onClick={clearFilters}>Xóa bộ lọc</Button>
-        </Space>
-      </Form>
-      {filterError && <Alert type="error" showIcon title={filterError} role="alert" />}
     </Card>
     {notice && <Alert type="success" showIcon title={notice} role="status" closable onClose={() => setNotice('')} />}
     {current?.error ? <Alert type="error" showIcon title={current.error} role="alert" />
-      : <Table rowKey="id" columns={columns} dataSource={current?.rows ?? []} loading={!current} scroll={{ x: 940 }}
+      : <Table rowKey="id" columns={columns} dataSource={current?.rows ?? []} loading={!current} scroll={{ x: 1210 }}
           locale={{ emptyText: `Chưa có ${noun} theo bộ lọc.` }}
           pagination={{ current: query.page, pageSize: query.pageSize, total: current?.total ?? 0,
             onChange: (page, pageSize) => setQuery((previous) => ({ ...previous, page, pageSize })) }} />}
     <Modal open={Boolean(selected)} title={rejecting ? `Từ chối ${noun}` : `Chi tiết ${noun}`}
       destroyOnHidden closable={!processing} mask={{ closable: !processing }} keyboard={!processing}
       onCancel={() => { if (!inFlight.current) setSelected(undefined) }}
-      footer={selected?.status === 'Pending'
+      footer={selected && mayReview(selected)
         ? rejecting
           ? <Space>
               <Button disabled={processing} onClick={() => { setDialogError(''); setRejecting(false) }}>Quay lại</Button>
@@ -248,9 +243,9 @@ export default function LeaveRequestsPage({ accessToken, kind, canChooseDepartme
           { key: 'shift', label: 'Ca làm việc', children: selected.startTime && selected.endTime
             ? `${selected.shiftName ?? ''} · ${selected.startTime.slice(0, 5)}–${selected.endTime.slice(0, 5)}` : '—' },
           { key: 'evidence', label: 'Ảnh minh chứng', children: <ExplanationEvidence key={selected.id} id={selected.id} accessToken={accessToken} /> },
-          { key: 'request', label: 'Giờ đề nghị', children: `${selected.checkType} ${vietnamTime(selected.requestedUtc)}${selected.requestedOutUtc ? ' · OUT ' + vietnamTime(selected.requestedOutUtc) : ''}` },
+          { key: 'request', label: 'Giờ đề nghị', children: requestedHours(selected) },
           { key: 'punches', label: 'Giờ đã ghi nhận', children:
-            `IN: ${vietnamTime(selected.checkInUtc)} · OUT: ${vietnamTime(selected.checkOutUtc)}` },
+            `Vào: ${vietnamTime(selected.checkInUtc)} · Ra: ${vietnamTime(selected.checkOutUtc)}` },
         ] : [
           { key: 'period', label: 'Thời gian nghỉ', children: period(selected) },
           { key: 'days', label: 'Số ngày nghỉ', children: formatDays.format(selected.leaveDays) },
@@ -267,6 +262,8 @@ export default function LeaveRequestsPage({ accessToken, kind, canChooseDepartme
           <Input.TextArea rows={3} maxLength={500} showCount />
         </Form.Item>
       </Form>}
+      {selected?.status === 'Pending' && selected.requiresHr && !isHr &&
+        <Alert type="info" showIcon title="Đơn này do HR được cấp quyền xử lý." />}
       {dialogError && <Alert type="error" showIcon title={dialogError} role="alert" />}
     </Modal>
   </div>

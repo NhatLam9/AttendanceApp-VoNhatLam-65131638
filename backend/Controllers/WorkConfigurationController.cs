@@ -1,3 +1,4 @@
+using AttendanceApp.Auth;
 using System.Data;
 using AttendanceApp.Data;
 using Microsoft.AspNetCore.Authorization;
@@ -8,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AttendanceApp.Controllers;
 
 [ApiController]
-[Authorize(Roles = "ADMIN")]
+[Authorize(Policy = WebPermissions.Configuration)]
 public abstract class WorkConfigurationController<TInput, TItem>(AttendanceDbContext db) : ControllerBase
     where TInput : class where TItem : class
 {

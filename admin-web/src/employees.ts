@@ -53,7 +53,7 @@ export type EmployeeProfileInput = {
 }
 
 export type CreateEmployeeInput = EmployeeProfileInput & {
-  employeeCode: string
+  employeeCode?: string
   username: string
   password: string
 }

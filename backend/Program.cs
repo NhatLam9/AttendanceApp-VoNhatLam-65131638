@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Globalization;
 using System.Threading.RateLimiting;
 using AttendanceApp.Auth;
@@ -24,6 +25,7 @@ builder.Services.AddSingleton<LoginAttemptTracker>();
 builder.Services.AddSingleton<PasswordEmailQueue>();
 builder.Services.AddSingleton<PasswordEmailSender>();
 builder.Services.AddHostedService<PasswordEmailWorker>();
+builder.Services.AddHostedService<LeaveReviewEmailWorker>();
 builder.Services.AddHostedService<ShiftReminderWorker>();
 
 builder.Services.AddRateLimiter(options =>
@@ -106,24 +108,28 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 }
 
                 var db = context.HttpContext.RequestServices.GetRequiredService<AttendanceDbContext>();
-                var active = await db.Database.SqlQuery<long>($"""
-                    SELECT t.id AS [Value]
+                var active = await db.Database.SqlQuery<SessionWebAccess>($"""
+                    SELECT t.id AS Id, r.web_permissions AS WebPermissions
                     FROM dbo.refresh_tokens AS t
                     JOIN dbo.employees AS e ON e.id = t.employee_id
                     JOIN dbo.roles AS r ON r.id = e.role_id
                     WHERE t.id = {sessionId} AND t.employee_id = {employeeId}
                       AND t.deleted = 0 AND t.revoked_date IS NULL AND t.expires_date > SYSUTCDATETIME()
                       AND e.deleted = 0 AND e.is_locked = 0 AND r.deleted = 0 AND r.role_code = {role}
-                    """).AnyAsync(context.HttpContext.RequestAborted);
-                if (!active)
+                    """).SingleOrDefaultAsync(context.HttpContext.RequestAborted);
+                if (active is null || principal?.Identity is not ClaimsIdentity)
                 {
                     context.Fail("Session is no longer active");
+                    return;
                 }
+
+                var grants = WebPermissions.Resolve(role, active.WebPermissions);
+                principal.AddIdentity(new ClaimsIdentity(grants.Select(key => new Claim(WebPermissions.Claim, key))));
             }
         };
     });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(WebPermissions.AddPolicies);
 
 if (builder.Configuration["Firebase:ProjectId"]?.Trim() is { Length: > 0 } firebaseProject)
 {

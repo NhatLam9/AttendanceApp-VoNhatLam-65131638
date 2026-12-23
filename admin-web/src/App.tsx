@@ -1,22 +1,16 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { Alert, Button, Card, ConfigProvider, Descriptions, Form, Input, Tag, Typography } from 'antd'
+import { Alert, Avatar, Button, Card, ConfigProvider, Descriptions, Form, Input, Tag, Typography } from 'antd'
 import AuditLogsPage from './AuditLogsPage'
-import {
-  CalendarOutlined,
-  FileTextOutlined,
-  FileSearchOutlined,
-  FolderOutlined,
-  HistoryOutlined,
-  LogoutOutlined,
-  SettingOutlined,
-  TeamOutlined,
-  UserOutlined,
-} from '@ant-design/icons'
-import { accountRoute, adminRouteHash, canViewAuditLogs, readAdminRoute, routeForRole } from './adminRoute'
+import AdminNavigation from './AdminNavigation'
+import { loadDashboardPending } from './dashboardPending'
+import type { PendingDashboard } from './dashboardPending'
+import { LockOutlined, LogoutOutlined, ScheduleOutlined, UserOutlined } from '@ant-design/icons'
+import { accountRoute, adminRouteHash, canOpenRoute, hasAdminAccess, readAdminRoute, routeForPermissions } from './adminRoute'
 import type { AdminRoute } from './adminRoute'
 import type { CatalogDetailKind } from './catalog'
 import { ApiError } from './api'
 import PasswordDialog from './PasswordDialog'
+import { roleDisplayName } from './roleDisplayName'
 import { getProfile, login, logout, refresh } from './auth'
 import type { Credentials, Profile, Tokens } from './auth'
 
@@ -24,13 +18,10 @@ const AttendanceHistoryPage = lazy(() => import('./AttendanceHistoryPage'))
 const LeaveRequestsPage = lazy(() => import('./LeaveRequestsPage'))
 const EmployeesPage = lazy(() => import('./EmployeesPage'))
 const CatalogPage = lazy(() => import('./CatalogPage'))
+const ReportsPage = lazy(() => import('./ReportsPage'))
+const AdminDashboard = lazy(() => import('./AdminDashboard'))
+const WebPermissionsPage = lazy(() => import('./WebPermissionsPage'))
 const ShiftAssignmentsPage = lazy(() => import('./ShiftAssignmentsPage'))
-
-const roles = new Map([
-  ['ADMIN', 'Quản trị hệ thống'],
-  ['HR', 'Nhân sự'],
-  ['MANAGER', 'Quản lý phòng ban'],
-])
 
 type Session = { profile: Profile; tokens: Tokens; expiresAt: number }
 
@@ -83,6 +74,23 @@ export default function App() {
     }
   }, [])
 
+  const activeToken = session?.tokens.accessToken
+  useEffect(() => {
+    if (!activeToken) return
+    let active = true
+    const reloadProfile = () => {
+      void getProfile(activeToken).then((profile) => {
+        if (active) setSession((current) => current?.tokens.accessToken === activeToken
+          ? { ...current, profile } : current)
+      }).catch(() => undefined)
+    }
+    window.addEventListener('focus', reloadProfile)
+    return () => {
+      active = false
+      window.removeEventListener('focus', reloadProfile)
+    }
+  }, [activeToken])
+
   function navigate(next: AdminRoute, replace = false) {
     const hash = adminRouteHash(next)
     if (window.location.hash === hash) return
@@ -100,7 +108,7 @@ export default function App() {
       if (signingOut.current) return
 
       const running = refresh(session.tokens.refreshToken)
-        .then((tokens) => createSession(session.profile, tokens))
+        .then(async (tokens) => createSession(await getProfile(tokens.accessToken), tokens))
       refreshing.current = running
 
       try {
@@ -150,13 +158,15 @@ export default function App() {
       tokens = await login({ ...credentials, username: credentials.username.trim() })
       const issuedAt = Date.now()
       const profile = await getProfile(tokens.accessToken)
-      const profileRole = profile.role.toUpperCase()
-      if (!roles.has(profileRole)) {
+      if (!hasAdminAccess(profile.permissions)) {
         await logout(tokens.refreshToken).catch(() => undefined)
         setError('Tài khoản này không có quyền truy cập Web Admin.')
         return
       }
-      navigate(routeForRole(readAdminRoute(), profileRole), true)
+      const requested = readAdminRoute()
+      const dashboard = { section: 'dashboard' } as const
+      const initialRoute = requested.section === 'account' && canOpenRoute(dashboard, profile.permissions) ? dashboard : requested
+      navigate(routeForPermissions(initialRoute, profile.permissions), true)
       setSession(createSession(profile, tokens, issuedAt))
     } catch (e) {
       if (tokens) await logout(tokens.refreshToken).catch(() => undefined)
@@ -234,17 +244,34 @@ export default function App() {
     }
   }
 
-  const role = session?.profile.role.toUpperCase()
-  const canManage = role === 'ADMIN'
-  const current = routeForRole(route, role)
+  const permissions = session?.profile.permissions ?? []
+  const current = routeForPermissions(route, permissions)
   const { section } = current
   const pageKey = adminRouteHash(current)
-  const showAssignments = section === 'assignments'
 
-  const navBtn = (active: boolean) => ({
-    type: (active ? 'primary' : 'text') as 'primary' | 'text',
-    className: active ? 'portal-nav-btn portal-nav-btn--active' : 'portal-nav-btn',
-  })
+  const canReview = permissions.includes('leave.review') || permissions.includes('explanations.review')
+  const [pendingAttempt, setPendingAttempt] = useState(0)
+  const [pendingResult, setPendingResult] = useState<{ token: string; pending?: PendingDashboard }>()
+  const pending = canReview && pendingResult?.token === activeToken ? pendingResult?.pending : undefined
+
+  useEffect(() => {
+    if (!activeToken || !canReview) return
+    const controller = new AbortController()
+    const load = () => {
+      if (document.hidden) return
+      loadDashboardPending(activeToken, controller.signal)
+        .then((pending) => { if (!controller.signal.aborted) setPendingResult({ token: activeToken, pending }) })
+        .catch(() => { if (!controller.signal.aborted) setPendingResult({ token: activeToken }) })
+    }
+    load()
+    const timer = window.setInterval(load, 30_000)
+    window.addEventListener('focus', load)
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+      window.removeEventListener('focus', load)
+    }
+  }, [activeToken, canReview, pendingAttempt])
 
   return (
     <ConfigProvider
@@ -261,105 +288,24 @@ export default function App() {
       <main className={session ? 'portal-shell portal-shell--authed' : 'portal-shell'}>
         <header className="portal-header">
           <div className="portal-brand">
-            <CalendarOutlined />
+            <ScheduleOutlined aria-hidden="true" />
             <span>Quản lý chấm công</span>
           </div>
           {session && (
-            <nav className="portal-nav" aria-label="Điều hướng quản trị">
-              <Button
-                {...navBtn(section === 'account')}
-                icon={<UserOutlined />}
-                aria-current={section === 'account' ? 'page' : undefined}
-                disabled={busy}
-                onClick={() => navigate(accountRoute)}
-              >
-                Tài khoản
-              </Button>
-              {canManage && <>
-                <Button
-                  {...navBtn(section === 'employees')}
-                  icon={<TeamOutlined />}
-                  aria-current={section === 'employees' ? 'page' : undefined}
-                  disabled={busy}
-                  onClick={() => { if (section !== 'employees') navigate({ section: 'employees' }) }}
-                >
-                  Nhân sự
-                </Button>
-                <Button
-                  {...navBtn(section === 'catalog')}
-                  icon={<FolderOutlined />}
-                  aria-current={section === 'catalog' ? 'page' : undefined}
-                  disabled={busy}
-                  onClick={() => { if (section !== 'catalog') navigate({ section: 'catalog', kind: 'departments' }) }}
-                >
-                  Danh mục
-                </Button>
-                <Button
-                  {...navBtn(section === 'configuration')}
-                  icon={<SettingOutlined />}
-                  aria-current={section === 'configuration' ? 'page' : undefined}
-                  disabled={busy}
-                  onClick={() => { if (section !== 'configuration') navigate({ section: 'configuration', kind: 'shifts' }) }}
-                >
-                  Cấu hình
-                </Button>
-              </>}
-              <Button
-                {...navBtn(showAssignments)}
-                icon={<CalendarOutlined />}
-                aria-current={showAssignments ? 'page' : undefined}
-                disabled={busy}
-                onClick={() => { if (section !== 'assignments') navigate({ section: 'assignments' }) }}
-              >
-                Phân ca
-              </Button>
-              <Button
-                {...navBtn(section === 'attendance-history')}
-                icon={<HistoryOutlined />}
-                aria-current={section === 'attendance-history' ? 'page' : undefined}
-                disabled={busy}
-                onClick={() => navigate({ section: 'attendance-history' })}
-              >
-                Lịch sử ghi nhận
-              </Button>
-              <Button
-                {...navBtn(section === 'leave-requests')}
-                icon={<FileTextOutlined />}
-                aria-current={section === 'leave-requests' ? 'page' : undefined}
-                disabled={busy}
-                onClick={() => navigate({ section: 'leave-requests' })}
-              >
-                Đơn nghỉ phép
-              </Button>
-              <Button
-                {...navBtn(section === 'explanations')}
-                icon={<FileSearchOutlined />}
-                aria-current={section === 'explanations' ? 'page' : undefined}
-                disabled={busy}
-                onClick={() => navigate({ section: 'explanations' })}
-              >
-                Đơn giải trình
-              </Button>
-              {canViewAuditLogs(role) && <Button
-                {...navBtn(section === 'audit-logs')}
-                icon={<HistoryOutlined />}
-                aria-current={section === 'audit-logs' ? 'page' : undefined}
-                disabled={busy}
-                onClick={() => navigate({ section: 'audit-logs' })}
-              >
-                Nhật ký
-              </Button>}
-            </nav>
+            <AdminNavigation section={section} permissions={permissions} pending={pending}
+              disabled={busy} onNavigate={navigate} />
           )}
           {session && (
-            <Button
-              className="portal-sign-out"
-              icon={<LogoutOutlined />}
-              loading={busy}
-              onClick={handleLogout}
-            >
-              Đăng xuất
-            </Button>
+            <div className="portal-sidebar-footer">
+              <ConfigProvider theme={{ token: {
+                colorError: '#a92432', colorErrorHover: '#b52b3b', colorErrorActive: '#8e1e2b',
+              } }}>
+                <Button className="portal-sign-out" danger type="primary" block
+                  icon={<LogoutOutlined aria-hidden="true" />} loading={busy} onClick={handleLogout}>
+                  Đăng xuất
+                </Button>
+              </ConfigProvider>
+            </div>
           )}
         </header>
 
@@ -367,13 +313,25 @@ export default function App() {
           <section className="employees-content" aria-labelledby="screen-title">
             {error && <Alert className="portal-alert" type="error" title={error} showIcon role="alert" />}
             <Suspense fallback={<p role="status">Đang tải trang…</p>}>
-              {section === 'assignments'
-                ? <ShiftAssignmentsPage key={pageKey} accessToken={session.tokens.accessToken} initialFilters={current.filters} />
+              {section === 'dashboard'
+                ? <AdminDashboard accessToken={session.tokens.accessToken} permissions={permissions}
+                    pending={pending} onNavigate={navigate} onRefreshPending={() => setPendingAttempt((value) => value + 1)} />
+                : section === 'reports'
+                ? <ReportsPage key={pageKey} accessToken={session.tokens.accessToken} openExport={current.export} />
+                : section === 'permissions'
+                ? <WebPermissionsPage accessToken={session.tokens.accessToken} />
+                : section === 'assignments'
+                ? <ShiftAssignmentsPage key={pageKey} accessToken={session.tokens.accessToken} initialFilters={current.filters}
+                    canEdit={permissions.includes('assignments.manage')} openCreate={current.create} />
                 : section === 'attendance-history'
-                ? <AttendanceHistoryPage accessToken={session.tokens.accessToken} />
+                ? <AttendanceHistoryPage key={pageKey} openReport={current.report} accessToken={session.tokens.accessToken}
+                    canExport={permissions.includes('attendance.export')} />
                 : section === 'leave-requests' || section === 'explanations'
-                ? <LeaveRequestsPage key={section} accessToken={session.tokens.accessToken}
-                    canChooseDepartment={canManage || role === 'HR'} kind={section === 'explanations' ? 'explanation' : 'leave'} />
+                ? <LeaveRequestsPage key={pageKey} accessToken={session.tokens.accessToken}
+                    initialKeyword={current.keyword} employeeId={session.profile.employeeId} isHr={session.profile.role === 'HR'}
+                    onReviewed={() => setPendingAttempt((value) => value + 1)}
+                    canChooseDepartment={permissions.includes('departments.all')}
+                    canReview={permissions.includes(section === 'explanations' ? 'explanations.review' : 'leave.review')} kind={section === 'explanations' ? 'explanation' : 'leave'} />
                 : section === 'audit-logs'
                 ? <AuditLogsPage accessToken={session.tokens.accessToken} />
                 : section === 'employees'
@@ -385,8 +343,8 @@ export default function App() {
             </Suspense>
           </section>
         ) : (
-          <section className="portal-content" aria-labelledby="screen-title">
-            <Card className="portal-card">
+          <section className={session ? 'portal-content account-content' : 'portal-content'} aria-labelledby="screen-title">
+            <Card className={session ? 'portal-card account-card' : 'portal-card'}>
               <Typography.Title id="screen-title" level={1}>
                 {session ? 'Thông tin tài khoản' : 'Đăng nhập Web Admin'}
               </Typography.Title>
@@ -399,15 +357,26 @@ export default function App() {
 
               {session ? (
                 <>
-                  <Descriptions column={1} bordered items={[
-                    { key: 'name', label: 'Họ và tên', children: session.profile.fullName },
+                  <div className="account-identity">
+                    <Avatar size={52} icon={<UserOutlined />} className="account-avatar" />
+                    <div>
+                      <Typography.Title level={2}>{session.profile.fullName}</Typography.Title>
+                      <Tag color="blue">{roleDisplayName(session.profile.role)}</Tag>
+                    </div>
+                  </div>
+                  <Descriptions layout="vertical" column={{ xs: 1, sm: 2 }} bordered items={[
                     { key: 'code', label: 'Mã nhân viên', children: session.profile.employeeCode },
                     { key: 'department', label: 'Phòng ban', children: session.profile.departmentName ?? 'Chưa phân phòng ban' },
                     { key: 'position', label: 'Chức vụ', children: session.profile.positionName ?? 'Chưa có chức vụ' },
                     { key: 'user', label: 'Tên đăng nhập', children: session.profile.username },
-                    { key: 'role', label: 'Vai trò', children: <Tag color="green">{roles.get(session.profile.role.toUpperCase())}</Tag> },
                   ]} />
-                  <Button style={{ marginTop: 16 }} onClick={() => setPasswordDialog(true)}>Đổi mật khẩu</Button>
+                  <div className="account-actions">
+                    <ConfigProvider theme={{ token: { colorPrimary: '#1760b6' } }}>
+                      <Button type="primary" icon={<LockOutlined />} onClick={() => setPasswordDialog(true)}>
+                        Đổi mật khẩu
+                      </Button>
+                    </ConfigProvider>
+                  </div>
                 </>
               ) : (
                 <Form<Credentials> layout="vertical" requiredMark={false} onFinish={handleLogin} disabled={busy}>

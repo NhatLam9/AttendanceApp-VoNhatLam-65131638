@@ -136,6 +136,7 @@ public sealed class AuthController(
             employeeId,
             username = User.Identity?.Name,
             role = User.FindFirst("role")?.Value,
+            permissions = User.FindAll(WebPermissions.Claim).Select(claim => claim.Value),
             profile.FullName,
             profile.EmployeeCode,
             profile.DepartmentName,

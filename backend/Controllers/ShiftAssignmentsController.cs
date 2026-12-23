@@ -1,3 +1,4 @@
+using AttendanceApp.Auth;
 using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Globalization;
@@ -10,10 +11,10 @@ using Microsoft.EntityFrameworkCore;
 namespace AttendanceApp.Controllers;
 
 [ApiController]
-[Authorize(Roles = "ADMIN,HR,MANAGER")]
 [Route("api/shift-assignments")]
 public sealed class ShiftAssignmentsController(AttendanceDbContext db) : ControllerBase
 {
+    [Authorize(Policy = WebPermissions.Assignments)]
     [HttpGet]
     public async Task<ActionResult<WorkConfigurationPage<ShiftAssignmentItem>>> List(
         [FromQuery] ShiftAssignmentQuery query, CancellationToken ct)
@@ -52,6 +53,7 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
         return new WorkConfigurationPage<ShiftAssignmentItem>(rows, query.Page, query.PageSize, total);
     }
 
+    [Authorize(Policy = WebPermissions.FilterOptions)]
     [HttpGet("options")]
     public async Task<ActionResult<ShiftAssignmentOptions>> Options(CancellationToken ct)
     {
@@ -73,6 +75,7 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
         return new ShiftAssignmentOptions(departments, shifts, locations);
     }
 
+    [Authorize(Policy = WebPermissions.EditAssignments)]
     [HttpGet("employees")]
     public async Task<ActionResult<IReadOnlyList<AssignmentEmployeeOption>>> Employees(
         [FromQuery, StringLength(150)] string? keyword, CancellationToken ct)
@@ -90,6 +93,7 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
         return await employees.OrderBy(e => e.Code).ThenBy(e => e.Id).Take(50).ToListAsync(ct);
     }
 
+    [Authorize(Policy = WebPermissions.EditAssignments)]
     [HttpPost]
     [ProducesResponseType(typeof(ShiftAssignmentSaveResult), StatusCodes.Status201Created)]
     public async Task<ActionResult<ShiftAssignmentSaveResult>> Create(ShiftAssignmentInput input, CancellationToken ct)
@@ -185,6 +189,7 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
         }
     }
 
+    [Authorize(Policy = WebPermissions.EditAssignments)]
     [HttpPut("{id:long:min(1)}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Update(long id, ShiftAssignmentUpdateInput input, CancellationToken ct)
@@ -241,6 +246,7 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
         }
     }
 
+    [Authorize(Policy = WebPermissions.EditAssignments)]
     [HttpDelete("{id:long:min(1)}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Remove(long id, CancellationToken ct)

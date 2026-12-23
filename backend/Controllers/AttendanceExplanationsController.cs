@@ -1,3 +1,4 @@
+using AttendanceApp.Auth;
 using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Text.Json.Serialization;
@@ -16,10 +17,9 @@ namespace AttendanceApp.Controllers;
 [Route("api/me/explanations")]
 public sealed class AttendanceExplanationsController(AttendanceDbContext db) : ControllerBase
 {
-    private const string ReviewRoles = "ADMIN,HR,MANAGER";
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
 
-    [Authorize(Roles = "EMPLOYEE")]
+    [Authorize(Roles = StaffSelfService.Roles)]
     [HttpGet]
     public async Task<ActionResult<WorkConfigurationPage<ExplanationItem>>> Mine(
         [FromQuery] PagedRequestHistoryQuery query, CancellationToken ct)
@@ -28,7 +28,7 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
         return await List(query, employeeId, 0, ct);
     }
 
-    [Authorize(Roles = "EMPLOYEE")]
+    [Authorize(Roles = StaffSelfService.Roles)]
     [HttpGet("{id:long:min(1)}/pdf")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> DownloadPdf(long id, CancellationToken ct)
@@ -68,7 +68,7 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
         return File(RequestTemplatePdf.RenderExplanation(request), "application/pdf", $"don-giai-trinh-{id}.pdf");
     }
 
-    [Authorize(Roles = "EMPLOYEE")]
+    [Authorize(Roles = StaffSelfService.Roles)]
     [HttpPost("{id:long:min(1)}/cancel")]
     public async Task<ActionResult<ExplanationItem>> Cancel(long id, CancellationToken ct)
     {
@@ -107,7 +107,7 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
         }
     }
 
-    [Authorize(Roles = "EMPLOYEE")]
+    [Authorize(Roles = StaffSelfService.Roles)]
     [HttpGet("review-notice")]
     public async Task<IActionResult> ReviewNotice(CancellationToken ct)
     {
@@ -120,7 +120,7 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
         return Ok(new { id = latest });
     }
 
-    [Authorize(Roles = "EMPLOYEE")]
+    [Authorize(Roles = StaffSelfService.Roles)]
     [HttpGet("pending-assignments")]
     public async Task<IActionResult> PendingAssignments(CancellationToken ct)
     {
@@ -133,7 +133,7 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
         return Ok(ids);
     }
 
-    [Authorize(Roles = ReviewRoles)]
+    [Authorize(Policy = WebPermissions.Explanations)]
     [HttpGet("/api/admin/explanations")]
     public async Task<ActionResult<WorkConfigurationPage<ExplanationItem>>> ReviewList(
         [FromQuery] ReviewRequestQuery query, CancellationToken ct)
@@ -152,9 +152,11 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
         if (query.Status is { } status) rows = rows.Where(row => row.Status == status);
         if (query.Keyword?.Trim() is { Length: > 0 } keyword)
             rows = employeeId > 0
-                ? rows.Where(row => row.RequestCode.Contains(keyword))
+                ? rows.Where(row => (row.RequestCode.Contains(keyword) ||
+                    (row.LegacyRequestCode != null && row.LegacyRequestCode.Contains(keyword))))
                 : rows.Where(row => row.EmployeeCode.Contains(keyword) || row.EmployeeName.Contains(keyword)
-                    || row.RequestCode.Contains(keyword));
+                    || (row.RequestCode.Contains(keyword) ||
+                    (row.LegacyRequestCode != null && row.LegacyRequestCode.Contains(keyword))));
         var total = await rows.CountAsync(ct);
         var offset = ((long)query.Page - 1) * query.PageSize;
         var page = offset >= total ? [] : await rows.OrderByDescending(row => row.Id)
@@ -162,7 +164,7 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
         return new WorkConfigurationPage<ExplanationItem>(page.Select(AsUtc).ToList(), query.Page, query.PageSize, total);
     }
 
-    [Authorize(Roles = "EMPLOYEE")]
+    [Authorize(Roles = StaffSelfService.Roles)]
     [HttpPost]
     [RequestSizeLimit(3_000_000)]
     public async Task<ActionResult<ExplanationItem>> Create(ExplanationInput input, CancellationToken ct)
@@ -198,16 +200,16 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
                 """).AnyAsync(ct);
             if (pending) return ConflictDetail("Ca này đã có đơn giải trình đang chờ duyệt.");
 
-            var code = $"GT-{Guid.NewGuid():N}"[..28];
+            var (code, createdUtc) = await RequestDisplayCodes.CreateAsync(db, "GT", ct);
             var ids = await db.Database.SqlQuery<long>($"""
                 INSERT INTO dbo.requests (request_code, employee_id, request_type_id, from_date, to_date,
                     shift_assignment_id, explain_check_type, explain_check_time_utc, explain_out_time_utc,
-                    explain_evidence_type, explain_evidence_bytes, reason, created_user, updated_user)
+                    explain_evidence_type, explain_evidence_bytes, reason, created_date, created_user, updated_user)
                 OUTPUT INSERTED.id AS [Value]
                 VALUES ({code}, {employeeId}, {typeId}, {shift.WorkDate}, {shift.WorkDate}, {input.AssignmentId},
                     {input.CheckType}, {requested}, {requestedOut}, {contentType},
                     {new SqlParameter("@evidence", SqlDbType.VarBinary, -1) { Value = evidence }},
-                    {input.Reason.Trim()}, {employeeId}, {employeeId})
+                    {input.Reason.Trim()}, {createdUtc}, {employeeId}, {employeeId})
                 """).ToListAsync(ct);
             var id = ids.Single();
             var after = await db.AuditSnapshotAsync(AuditedTable.Requests, id, ct);
@@ -222,7 +224,7 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
         }
     }
 
-    [Authorize(Roles = ReviewRoles)]
+    [Authorize(Policy = WebPermissions.Explanations)]
     [HttpGet("/api/admin/explanations/{id:long:min(1)}/evidence")]
     public async Task<IActionResult> Evidence(long id, CancellationToken ct)
     {
@@ -262,11 +264,11 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
         return contentType.Length != 0;
     }
 
-    [Authorize(Roles = ReviewRoles)]
+    [Authorize(Policy = WebPermissions.ReviewExplanations)]
     [HttpPost("/api/admin/explanations/{id:long:min(1)}/approve")]
     public Task<IActionResult> Approve(long id, CancellationToken ct) => Review(id, null, ct);
 
-    [Authorize(Roles = ReviewRoles)]
+    [Authorize(Policy = WebPermissions.ReviewExplanations)]
     [HttpPost("/api/admin/explanations/{id:long:min(1)}/reject")]
     public Task<IActionResult> Reject(long id, RejectLeaveRequest input, CancellationToken ct) =>
         Review(id, input.Reason.Trim(), ct);
@@ -288,6 +290,8 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
             if (request is null) return MissingRequest();
             if (request.EmployeeId == scope.Actor)
                 return ConflictDetail("Bạn không thể tự xử lý đơn giải trình của mình.");
+            if (request.RequiresHr && !User.IsInRole("HR"))
+                return Problem(statusCode: 403, detail: "Đơn của trưởng phòng hoặc giám đốc do HR có quyền xử lý.");
             if (request.Status != "Pending") return Changed();
 
             var before = await db.AuditSnapshotAsync(AuditedTable.Requests, id, ct);
@@ -379,9 +383,11 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
         return PunchConflict(shift with { CheckInUtc = requested }, "OUT", outUtc);
     }
 
-    private IQueryable<ExplanationItem> Items(long employeeId, long departmentId) =>
-        db.Database.SqlQuery<ExplanationItem>($"""
+    private IQueryable<ExplanationItem> Items(long employeeId, long departmentId)
+    {
+        const string sql = $$"""
             SELECT r.id AS Id, r.request_code AS RequestCode, r.employee_id AS EmployeeId,
+                   CAST(CASE WHEN {{RequestReviewRouting.RequiresHr}} THEN 1 ELSE 0 END AS bit) AS RequiresHr,
                    e.employee_code AS EmployeeCode, e.full_name AS EmployeeName,
                    d.department_name AS DepartmentName, reviewer.full_name AS ReviewerName,
                    r.shift_assignment_id AS AssignmentId, r.from_date AS WorkDate,
@@ -389,7 +395,7 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
                    r.explain_check_type AS CheckType, r.explain_check_time_utc AS RequestedUtc,
                    r.explain_out_time_utc AS RequestedOutUtc,
                    r.reason AS Reason, r.status AS Status, r.reject_reason AS RejectReason,
-                   ci.check_time AS CheckInUtc, co.check_time AS CheckOutUtc
+                   ci.check_time AS CheckInUtc, co.check_time AS CheckOutUtc, r.created_date AS CreatedUtc, r.legacy_request_code AS LegacyRequestCode
             FROM dbo.requests AS r
             JOIN dbo.request_types AS t ON t.id = r.request_type_id
             JOIN dbo.employees AS e ON e.id = r.employee_id
@@ -405,9 +411,11 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
                            AND l.check_type = 'OUT' AND l.deleted = 0) AS co
             WHERE r.deleted = 0 AND t.type_code = N'EXPLAIN'
               AND r.explain_check_type IS NOT NULL AND r.explain_check_time_utc IS NOT NULL
-              AND ({employeeId} = 0 OR r.employee_id = {employeeId})
-              AND ({departmentId} = 0 OR e.department_id = {departmentId})
-            """);
+              AND ({0} = 0 OR r.employee_id = {0})
+              AND ({1} = 0 OR e.department_id = {1})
+            """;
+        return db.Database.SqlQueryRaw<ExplanationItem>(sql, employeeId, departmentId);
+    }
 
     private Task<ExplanationShift?> LockShift(long assignmentId, long employeeId, long departmentId, CancellationToken ct)
     {
@@ -437,6 +445,7 @@ public sealed class AttendanceExplanationsController(AttendanceDbContext db) : C
 
     private static ExplanationItem AsUtc(ExplanationItem row) => row with
     {
+        CreatedUtc = DateTime.SpecifyKind(row.CreatedUtc, DateTimeKind.Utc),
         RequestedUtc = DateTime.SpecifyKind(row.RequestedUtc, DateTimeKind.Utc),
         RequestedOutUtc = row.RequestedOutUtc is DateTime requestedOut ? DateTime.SpecifyKind(requestedOut, DateTimeKind.Utc) : null,
         CheckInUtc = row.CheckInUtc is DateTime checkIn ? DateTime.SpecifyKind(checkIn, DateTimeKind.Utc) : null,
@@ -500,4 +509,4 @@ public sealed class ExplanationInput
 public sealed record ExplanationItem(long Id, string RequestCode, long EmployeeId,
     string EmployeeCode, string EmployeeName, string? DepartmentName, string? ReviewerName, long AssignmentId, DateOnly WorkDate, string? ShiftName,
     TimeOnly? StartTime, TimeOnly? EndTime, string CheckType, DateTime RequestedUtc, DateTime? RequestedOutUtc,
-    string Reason, string Status, string? RejectReason, DateTime? CheckInUtc, DateTime? CheckOutUtc);
+    string Reason, string Status, string? RejectReason, DateTime? CheckInUtc, DateTime? CheckOutUtc, DateTime CreatedUtc, string? LegacyRequestCode, bool RequiresHr);

@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using AttendanceApp.Auth;
 using Microsoft.EntityFrameworkCore;
 
 namespace AttendanceApp.Data;
@@ -12,8 +13,7 @@ internal sealed record AssignmentScope(long Actor, long DepartmentId)
         AttendanceDbContext db, ClaimsPrincipal user, CancellationToken ct)
     {
         if (!long.TryParse(user.FindFirst("sub")?.Value, out var actor) || actor <= 0) return null;
-        if (user.IsInRole("ADMIN") || user.IsInRole("HR")) return new AssignmentScope(actor, 0);
-        if (!user.IsInRole("MANAGER")) return null;
+        if (WebPermissions.Has(user, WebPermissions.AllDepartments)) return new AssignmentScope(actor, 0);
 
         var departmentId = await db.Database.SqlQuery<long>($"""
             SELECT d.id AS [Value]

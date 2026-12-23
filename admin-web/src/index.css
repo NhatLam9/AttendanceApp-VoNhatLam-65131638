@@ -270,62 +270,122 @@ body {
 }
 /* Sidebar & bố cục chung sau đăng nhập */
 .portal-shell--authed {
+  grid-template-columns: 284px minmax(0, 1fr);
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
   min-height: 100vh;
   background: #f8fafc;
-}
-
-.portal-shell--authed .portal-header {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 16px;
-  padding: 20px 14px;
-  background: #ffffff;
-  border-right: 1px solid #e2e8f0;
-  border-bottom: none;
-  position: sticky;
-  top: 0;
-  height: 100vh;
 }
 
 .portal-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 4px 10px;
-  font-size: 16px;
+  gap: 12px;
+  font-size: 17px;
   font-weight: 700;
-  color: #1f2d46;
+}
+
+.portal-shell--authed .portal-header {
+  --sidebar-line: #778ca466;
+  --sidebar-accent: #86bff9;
+  --sidebar-muted: #bac9db;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  gap: 12px;
+  padding: 20px 18px 18px;
+  background: #36465b;
+  color: #f8fafc;
+  border: 0;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;
+}
+
+.portal-shell--authed .portal-brand {
+  flex-shrink: 0;
+  padding: 0 5px 18px;
+  border-bottom: 1px solid var(--sidebar-line);
+  font-size: 19px;
+}
+
+.portal-shell--authed .portal-brand > .anticon {
+  font-size: 24px;
+  color: var(--sidebar-accent);
 }
 
 .portal-shell--authed .portal-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1;
+  display: block;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
 }
 
-.portal-shell--authed .portal-nav-btn {
-  justify-content: flex-start;
-  height: 40px;
-  font-weight: 500;
-  border-radius: 10px;
+.portal-shell--authed .portal-nav > .ant-menu {
+  border-inline-end: none;
+  font-size: 15px;
 }
 
-.portal-shell--authed .portal-nav-btn--active.ant-btn-primary {
-  background: #ebf1f8;
-  color: #465b84;
-  font-weight: 600;
-  box-shadow: none;
+.portal-nav .ant-menu-dark .ant-menu-item-icon,
+.portal-nav .ant-menu-dark .ant-menu-submenu-arrow {
+  color: var(--sidebar-muted);
+}
+
+.portal-nav .ant-menu-dark .ant-menu-item-selected .ant-menu-item-icon {
+  color: #f7fbff;
+}
+
+.portal-nav .ant-menu-sub .ant-menu-item:not(.ant-menu-item-selected):not(:hover) {
+  color: var(--sidebar-muted);
+}
+
+.portal-nav .ant-menu-sub > .ant-menu-item:not(.ant-menu-item-selected)::before {
+  position: absolute;
+  inset-block: -4px;
+  inset-inline-start: 18px;
+  width: 10px;
+  border-inline-start: 1px solid var(--sidebar-line);
+  background: linear-gradient(var(--sidebar-line), var(--sidebar-line)) left center / 9px 1px no-repeat;
+  content: '';
+  pointer-events: none;
+}
+
+.portal-nav .ant-menu-sub > .ant-menu-item:not(.ant-menu-item-selected):last-child::before {
+  inset-block-end: 50%;
+  border-end-start-radius: 9px;
+  border-block-end: 1px solid var(--sidebar-line);
+  background: none;
+}
+
+.portal-nav .ant-menu-inline .ant-menu-item-selected::after {
+  inset-block: 0;
+  inset-inline: 0 auto;
+  width: 4px;
+  border: 0;
+  border-radius: 0 4px 4px 0;
+  background: var(--sidebar-accent);
+  opacity: 1;
+  transform: none;
+  content: '';
+}
+
+.portal-sidebar-footer {
+  flex: 0 0 auto;
+  padding-top: 18px;
+  border-top: 1px solid var(--sidebar-line);
 }
 
 .portal-shell--authed .portal-sign-out {
-  margin-top: auto;
-  margin-left: 0;
+  height: 40px;
+  margin: 0;
   justify-content: flex-start;
-  border-color: #e2e8f0;
+  gap: 12px;
+  padding-inline: 14px;
+  box-shadow: none;
+  font-weight: 500;
 }
 
 .portal-shell--authed .employees-content {
@@ -435,8 +495,7 @@ body {
   }
 
   .portal-shell--authed .portal-nav {
-    flex-direction: row;
-    flex-wrap: wrap;
+    max-height: 52dvh;
   }
 
   .portal-shell--authed .employees-content {
@@ -446,4 +505,138 @@ body {
   .attendance-filter-actions {
     margin-left: 0;
   }
+}
+
+.portal-pending-badge {
+  margin-inline-start: 8px;
+}
+
+.dashboard-page, .dashboard-heading, .dashboard-metrics, .dashboard-detail {
+  display: grid;
+  gap: 16px;
+}
+
+.dashboard-heading {
+  grid-template-columns: 1fr auto;
+  align-items: start;
+}
+
+.dashboard-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+}
+
+.dashboard-detail {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr));
+  align-items: start;
+}
+
+.dashboard-chart {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  text-align: center;
+}
+
+.dashboard-chart-day, .dashboard-chart-legend {
+  font-size: 12px;
+  color: #526280;
+}
+
+.dashboard-chart-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-chart-track {
+  height: 140px;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  margin-block: 6px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.dashboard-chart-assigned, .dashboard-chart-in {
+  background: #dbe5f1;
+  border-radius: 4px 4px 0 0;
+}
+
+.dashboard-chart-assigned {
+  width: min(100%, 24px);
+  display: flex;
+  align-items: end;
+}
+
+.dashboard-chart-in {
+  width: 100%;
+  background: #465b84;
+}
+
+.dashboard-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.dashboard-chart-legend i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-inline-end: 6px;
+  background: #465b84;
+}
+
+.dashboard-chart-legend span + span i {
+  background: #dbe5f1;
+}
+
+.review-search {
+  width: min(310px, calc(100vw - 85px));
+}
+
+@media (max-width: 620px) {
+  .dashboard-heading {
+    grid-template-columns: 1fr;
+  }
+}
+
+.employee-name-link { padding-inline: 0; }
+
+
+.account-content {
+  align-content: start;
+  padding-top: clamp(24px, 5vh, 48px);
+}
+
+.account-card {
+  width: min(100%, 680px);
+  border-color: #e2e8f0;
+  box-shadow: 0 12px 32px #1f2d4610;
+}
+
+.account-identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+  padding: 16px;
+  border-radius: 10px;
+  background: #eff5fe;
+}
+
+.account-identity h2.ant-typography {
+  margin: 0 0 6px;
+  font-size: 20px;
+}
+
+.account-avatar.ant-avatar {
+  flex-shrink: 0;
+  color: #1c56a0;
+  background: #dceaff;
+}
+
+.account-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 20px;
 }

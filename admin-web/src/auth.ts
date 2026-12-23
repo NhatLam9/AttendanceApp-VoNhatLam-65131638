@@ -12,6 +12,7 @@ export type Profile = {
   employeeId: string
   username: string
   role: string
+  permissions: string[]
   fullName: string
   employeeCode: string
   departmentName: string | null

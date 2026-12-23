@@ -1,3 +1,4 @@
+using AttendanceApp.Auth;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using AttendanceApp.Data;
@@ -8,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AttendanceApp.Controllers;
 
 [ApiController]
-[Authorize(Roles = "ADMIN,HR")]
+[Authorize(Policy = WebPermissions.Audit)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/admin/audit-logs")]
 public sealed class AuditLogsController(AttendanceDbContext db) : ControllerBase
@@ -17,6 +18,7 @@ public sealed class AuditLogsController(AttendanceDbContext db) : ControllerBase
     // (including old records that might contain credentials or other sensitive fields).
     private static readonly Dictionary<string, HashSet<string>> AllowedFields = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["roles"] = Fields("role_code role_name web_permissions"),
         ["employees"] = Fields("employee_code full_name department_id position_id role_id is_locked"),
         ["departments"] = Fields("department_code department_name"),
         ["positions"] = Fields("position_code position_name"),

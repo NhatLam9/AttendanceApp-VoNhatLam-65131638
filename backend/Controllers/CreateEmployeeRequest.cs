@@ -4,9 +4,8 @@ namespace AttendanceApp.Controllers;
 
 public sealed class CreateEmployeeRequest : EmployeeProfileRequest
 {
-    [Required(ErrorMessage = "Nhập mã nhân viên.")]
     [StringLength(30, ErrorMessage = "Mã nhân viên tối đa 30 ký tự.")]
-    public string EmployeeCode { get; init; } = "";
+    public string? EmployeeCode { get; init; }
 
     [Required(ErrorMessage = "Nhập tên đăng nhập.")]
     [StringLength(50, ErrorMessage = "Tên đăng nhập tối đa 50 ký tự.")]

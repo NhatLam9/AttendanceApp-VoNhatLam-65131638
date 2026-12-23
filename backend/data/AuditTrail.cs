@@ -3,12 +3,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AttendanceApp.Data;
 
-internal enum AuditedTable { Employees, Departments, Positions, RequestTypes, Shifts, WorkLocations, ShiftAssignments, Requests, AttendanceLogs }
+internal enum AuditedTable { Employees, Departments, Positions, RequestTypes, Shifts, WorkLocations, ShiftAssignments, Requests, AttendanceLogs, Roles }
 
 internal static class AuditTrail
 {
     private static (string Name, string Columns) Definition(AuditedTable table) => table switch
     {
+        AuditedTable.Roles => ("roles", "role_code, role_name, web_permissions"),
         AuditedTable.Employees => ("employees", "employee_code, full_name, department_id, position_id, role_id, is_locked"),
         AuditedTable.Departments => ("departments", "department_code, department_name"),
         AuditedTable.Positions => ("positions", "position_code, position_name"),

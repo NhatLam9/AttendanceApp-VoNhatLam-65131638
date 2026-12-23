@@ -1,3 +1,4 @@
+using AttendanceApp.Auth;
 using System.ComponentModel.DataAnnotations;
 using System.Data;
 using AttendanceApp.Data;
@@ -9,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AttendanceApp.Controllers;
 
 [ApiController]
-[Authorize(Roles = "ADMIN,HR,MANAGER")]
+[Authorize(Policy = WebPermissions.Leave)]
 [Route("api/admin/leave-requests")]
 public sealed class AdminLeaveRequestsController(AttendanceDbContext db) : ControllerBase
 {
@@ -21,11 +22,12 @@ public sealed class AdminLeaveRequestsController(AttendanceDbContext db) : Contr
         if (scope is null || !scope.AllowsDepartment(query.DepartmentId)) return Forbid();
         var departmentId = query.DepartmentId ?? scope.DepartmentId;
 
-        var rows = db.Database.SqlQuery<AdminLeaveRequest>($"""
-            SELECT r.id AS Id, r.request_code AS RequestCode, e.employee_code AS EmployeeCode,
+        const string listSql = $$"""
+            SELECT r.id AS Id, r.request_code AS RequestCode, r.employee_id AS EmployeeId,
+                   CAST(CASE WHEN {{RequestReviewRouting.RequiresHr}} THEN 1 ELSE 0 END AS bit) AS RequiresHr, e.employee_code AS EmployeeCode,
                    e.full_name AS EmployeeName, d.department_name AS DepartmentName,
                    r.from_date AS FromDate, r.to_date AS ToDate, r.leave_days AS LeaveDays,
-                   r.reason AS Reason, r.status AS Status, r.reject_reason AS RejectReason,
+                   r.reason AS Reason, r.status AS Status, r.reject_reason AS RejectReason, r.created_date AS CreatedUtc, r.legacy_request_code AS LegacyRequestCode,
                    reviewer.full_name AS ReviewerName
             FROM dbo.requests AS r
             JOIN dbo.request_types AS t ON t.id = r.request_type_id
@@ -33,8 +35,9 @@ public sealed class AdminLeaveRequestsController(AttendanceDbContext db) : Contr
             LEFT JOIN dbo.departments AS d ON d.id = e.department_id
             LEFT JOIN dbo.employees AS reviewer ON reviewer.id = r.approver_employee_id
             WHERE r.deleted = 0 AND t.type_code = N'LEAVE'
-              AND ({departmentId} = 0 OR e.department_id = {departmentId})
-            """);
+              AND ({0} = 0 OR e.department_id = {0})
+            """;
+        var rows = db.Database.SqlQueryRaw<AdminLeaveRequest>(listSql, departmentId);
 
         if (query.From is { } from) rows = rows.Where(row => row.ToDate >= from);
         if (query.To is { } to) rows = rows.Where(row => row.FromDate <= to);
@@ -42,20 +45,26 @@ public sealed class AdminLeaveRequestsController(AttendanceDbContext db) : Contr
             rows = rows.Where(row => row.Status == status);
         if (query.Keyword?.Trim() is { Length: > 0 } keyword)
             rows = rows.Where(row => row.EmployeeCode.Contains(keyword) || row.EmployeeName.Contains(keyword)
-                || row.RequestCode.Contains(keyword));
+                || row.RequestCode.Contains(keyword)
+                || (row.LegacyRequestCode != null && row.LegacyRequestCode.Contains(keyword)));
 
         var total = await rows.CountAsync(ct);
         var offset = ((long)query.Page - 1) * query.PageSize;
         var items = offset >= total ? [] : await rows.OrderByDescending(row => row.Id)
             .Skip((int)offset).Take(query.PageSize).ToListAsync(ct);
 
-        return new WorkConfigurationPage<AdminLeaveRequest>(items, query.Page, query.PageSize, total);
+        return new WorkConfigurationPage<AdminLeaveRequest>(items.Select(row => row with
+        {
+            CreatedUtc = DateTime.SpecifyKind(row.CreatedUtc, DateTimeKind.Utc)
+        }).ToList(), query.Page, query.PageSize, total);
     }
 
+    [Authorize(Policy = WebPermissions.ReviewLeave)]
     [HttpPost("{id:long:min(1)}/approve")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public Task<IActionResult> Approve(long id, CancellationToken ct) => Review(id, null, ct);
 
+    [Authorize(Policy = WebPermissions.ReviewLeave)]
     [HttpPost("{id:long:min(1)}/reject")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public Task<IActionResult> Reject(long id, RejectLeaveRequest input, CancellationToken ct) =>
@@ -76,21 +85,26 @@ public sealed class AdminLeaveRequestsController(AttendanceDbContext db) : Contr
 
             var inScope = await db.Database.SqlQuery<long>($"""
                 SELECT id AS [Value] FROM dbo.employees WITH (UPDLOCK, HOLDLOCK)
-                WHERE id = {employeeId} AND ({scope.DepartmentId} = 0 OR department_id = {scope.DepartmentId})
+                WHERE id = {employeeId} AND deleted = 0 AND ({scope.DepartmentId} = 0 OR department_id = {scope.DepartmentId})
                 """).AnyAsync(ct);
             if (!inScope) return RequestNotFound();
 
-            var request = await db.Database.SqlQuery<ReviewTarget>($"""
-                SELECT r.status AS Status, r.from_date AS FromDate, r.to_date AS ToDate,
-                       r.leave_days AS LeaveDays, t.deduct_leave AS DeductLeave
+            const string targetSql = $$"""
+                SELECT r.request_code AS RequestCode, r.status AS Status, r.from_date AS FromDate, r.to_date AS ToDate,
+                       r.leave_days AS LeaveDays, t.deduct_leave AS DeductLeave,
+                       CAST(CASE WHEN {{RequestReviewRouting.RequiresHr}} THEN 1 ELSE 0 END AS bit) AS RequiresHr
                 FROM dbo.requests AS r WITH (UPDLOCK, HOLDLOCK)
                 JOIN dbo.request_types AS t ON t.id = r.request_type_id
-                WHERE r.id = {id} AND r.deleted = 0 AND r.employee_id = {employeeId}
+                JOIN dbo.employees AS e ON e.id = r.employee_id
+                WHERE r.id = {0} AND r.deleted = 0 AND r.employee_id = {1}
                   AND t.type_code = N'LEAVE'
-                """).SingleOrDefaultAsync(ct);
+                """;
+            var request = await db.Database.SqlQueryRaw<ReviewTarget>(targetSql, id, employeeId).SingleOrDefaultAsync(ct);
             if (request is null) return RequestNotFound();
             if (scope.Actor == employeeId)
                 return ReviewConflict("Bạn không thể xử lý đơn nghỉ phép của chính mình.");
+            if (request.RequiresHr && !User.IsInRole("HR"))
+                return Problem(statusCode: 403, detail: "Đơn của trưởng phòng hoặc giám đốc do HR có quyền xử lý.");
             if (request.Status != "Pending")
                 return ReviewConflict("Đơn đã được xử lý. Vui lòng tải lại danh sách.");
 
@@ -109,6 +123,17 @@ public sealed class AdminLeaveRequestsController(AttendanceDbContext db) : Contr
                     """).AnyAsync(ct);
                 if (overlap)
                     return ReviewConflict("Khoảng ngày đã có đơn nghỉ phép khác được duyệt.");
+
+                var hasPunches = await db.Database.SqlQuery<long>($"""
+                    SELECT al.id AS [Value]
+                    FROM dbo.attendance_logs AS al
+                    LEFT JOIN dbo.shift_assignments AS a ON a.id = al.shift_assignment_id
+                    WHERE al.employee_id = {employeeId} AND al.deleted = 0
+                      AND COALESCE(a.work_date, CAST(DATEADD(HOUR, 7, al.check_time) AS date))
+                          BETWEEN {request.FromDate} AND {request.ToDate}
+                    """).AnyAsync(ct);
+                if (hasPunches)
+                    return ReviewConflict("Khoảng nghỉ đã có lượt chấm công. Hãy đối chiếu dữ liệu trước khi duyệt.");
 
                 if (request.DeductLeave)
                 {
@@ -142,7 +167,11 @@ public sealed class AdminLeaveRequestsController(AttendanceDbContext db) : Contr
             var notificationBody = approved ? "Đơn nghỉ phép của bạn đã được duyệt." : "Đơn nghỉ phép của bạn đã bị từ chối.";
             await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO dbo.notifications (employee_id, title, content, ref_type, ref_id, created_user, updated_user)
-                VALUES ({employeeId}, N'Đơn nghỉ phép', {notificationBody}, 'leave-review', {id}, {scope.Actor}, {scope.Actor})
+                VALUES ({employeeId}, N'Đơn nghỉ phép', {notificationBody}, 'leave-review', {id}, {scope.Actor}, {scope.Actor}),
+                       ({employeeId}, N'Kết quả đơn nghỉ phép',
+                        CONCAT({notificationBody}, N' Mã đơn: ', {request.RequestCode},
+                               N'. Mở ứng dụng Chấm công để xem chi tiết.'),
+                        'leave-review-email', {id}, {scope.Actor}, {scope.Actor})
                 """, ct);
 
             await transaction.CommitAsync(ct);
@@ -160,7 +189,7 @@ public sealed class AdminLeaveRequestsController(AttendanceDbContext db) : Contr
     private ObjectResult ReviewConflict(string detail) =>
         Problem(statusCode: StatusCodes.Status409Conflict, detail: detail);
 
-    private sealed record ReviewTarget(string Status, DateOnly FromDate, DateOnly ToDate, decimal LeaveDays, bool DeductLeave);
+    private sealed record ReviewTarget(string RequestCode, string Status, DateOnly FromDate, DateOnly ToDate, decimal LeaveDays, bool DeductLeave, bool RequiresHr);
 }
 
 public sealed class RejectLeaveRequest
@@ -171,4 +200,4 @@ public sealed class RejectLeaveRequest
 
 public sealed record AdminLeaveRequest(long Id, string RequestCode, string EmployeeCode, string EmployeeName,
     string? DepartmentName, DateOnly FromDate, DateOnly ToDate, decimal LeaveDays, string Reason, string Status,
-    string? RejectReason, string? ReviewerName);
+    string? RejectReason, string? ReviewerName, DateTime CreatedUtc, string? LegacyRequestCode, long EmployeeId, bool RequiresHr);

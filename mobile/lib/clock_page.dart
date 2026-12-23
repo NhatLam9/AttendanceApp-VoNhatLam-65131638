@@ -62,7 +62,7 @@ class _ClockPageState extends State<ClockPage> {
             today.shifts.where((shift) => shift.id == previousId).firstOrNull ??
             today.shifts
                 .where(
-                  (shift) => shift.checkIn != null && shift.checkOut == null,
+                  (shift) => !shift.isOnLeave && shift.checkIn != null && shift.checkOut == null,
                 )
                 .firstOrNull ??
             today.shifts
@@ -231,7 +231,7 @@ class _ClockPageState extends State<ClockPage> {
   }
 
   PunchType? _nextPunch(AttendanceShift shift) {
-    if (shift.checkOut != null) return null;
+    if (shift.isOnLeave || shift.checkOut != null) return null;
     if (shift.checkIn != null) return PunchType.checkOut;
     return shift.checkInOpen ? PunchType.checkIn : null;
   }
@@ -398,6 +398,9 @@ class _ClockPageState extends State<ClockPage> {
                 ],
               ),
             ),
+          ] else if (shift.isOnLeave) ...[
+            const SizedBox(height: 10),
+            const Text('Nghỉ phép đã duyệt', style: TextStyle(color: _textMuted)),
           ] else if (!shift.checkInOpen) ...[
             const SizedBox(height: 10),
             const Text(

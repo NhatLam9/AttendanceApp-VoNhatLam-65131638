@@ -61,9 +61,9 @@ const columns: TableColumnsType<AttendanceShift> = [
 
 type Query = DateRange & HistoryFilters
 
-export default function AttendanceHistoryPage({ accessToken }: { accessToken: string }) {
+export default function AttendanceHistoryPage({ accessToken, canExport, openReport }: { accessToken: string; canExport: boolean; openReport?: boolean }) {
   const [form] = Form.useForm<HistoryFilters>()
-  const [showReport, setShowReport] = useState(false)
+  const [showReport, setShowReport] = useState(canExport && Boolean(openReport))
   const [exporting, setExporting] = useState<'pdf' | 'xlsx'>()
   const [exportError, setExportError] = useState('')
   const [view, setView] = useState<'list' | 'week'>('week')
@@ -133,7 +133,7 @@ export default function AttendanceHistoryPage({ accessToken }: { accessToken: st
           <Typography.Text type="secondary">Theo dõi và quản lý lịch sử chấm công</Typography.Text>
         </div>
         <Space wrap>
-          <Button type="primary" onClick={() => setShowReport(true)}>Báo cáo chấm công</Button>
+          {canExport && <Button type="primary" onClick={() => setShowReport(true)}>Báo cáo chấm công</Button>}
           <Segmented<'list' | 'week'>
             aria-label="Chế độ xem lịch sử"
             value={view}
@@ -168,10 +168,10 @@ export default function AttendanceHistoryPage({ accessToken }: { accessToken: st
               <Button icon={<CalendarOutlined />} onClick={() => setQuery((current) => ({ ...current, ...currentDateRange('week') }))}>
                 Tuần này
               </Button>
-              <Button disabled={loading || Boolean(exporting)} loading={exporting === 'pdf'}
+              {canExport && <><Button disabled={loading || Boolean(exporting)} loading={exporting === 'pdf'}
                 onClick={() => { void exportReport('pdf') }}>Xuất PDF</Button>
               <Button disabled={loading || Boolean(exporting)} loading={exporting === 'xlsx'}
-                onClick={() => { void exportReport('xlsx') }}>Xuất Excel</Button>
+                onClick={() => { void exportReport('xlsx') }}>Xuất Excel</Button></>}
               <Button type="text" onClick={() => {
                 form.resetFields()
                 setQuery(({ from, to }) => ({ from, to }))
@@ -183,7 +183,7 @@ export default function AttendanceHistoryPage({ accessToken }: { accessToken: st
         </Form>
       </Card>
 
-      {showReport && <AttendanceReportDialog token={accessToken} selectedWeek={query.from}
+      {canExport && showReport && <AttendanceReportDialog token={accessToken} selectedWeek={query.from}
         initialKeyword={query.keyword ?? ''} onClose={() => setShowReport(false)} />}
       {exportError && <Alert type="error" title={exportError} showIcon role="alert" />}
       <Card>
