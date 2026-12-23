@@ -64,6 +64,21 @@ export function adminRouteHash(route: AdminRoute): string {
   return `#${route.section}${params.size ? `?${params}` : ''}`
 }
 
-export function routeForRole(route: AdminRoute, canManage: boolean): AdminRoute {
-  return canManage || route.section === 'account' || route.section === 'assignments' || route.section === 'attendance-history' || route.section === 'leave-requests' || route.section === 'explanations' ? route : accountRoute
+export function canViewAuditLogs(role?: string): boolean {
+  return role === 'ADMIN' || role === 'HR'
+}
+
+export function routeForRole(route: AdminRoute, role?: string): AdminRoute {
+  switch (route.section) {
+    case 'account':
+    case 'assignments':
+    case 'attendance-history':
+    case 'leave-requests':
+    case 'explanations':
+      return route
+    case 'audit-logs':
+      return canViewAuditLogs(role) ? route : accountRoute
+    default:
+      return role === 'ADMIN' ? route : accountRoute
+  }
 }

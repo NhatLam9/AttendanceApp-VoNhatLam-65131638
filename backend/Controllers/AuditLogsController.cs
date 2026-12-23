@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AttendanceApp.Controllers;
 
 [ApiController]
-[Authorize(Roles = "ADMIN")]
+[Authorize(Roles = "ADMIN,HR")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/admin/audit-logs")]
 public sealed class AuditLogsController(AttendanceDbContext db) : ControllerBase

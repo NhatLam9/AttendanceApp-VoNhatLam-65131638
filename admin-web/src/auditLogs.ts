@@ -41,7 +41,7 @@ export async function getAuditDetail(accessToken: string, id: number, signal: Ab
 export function auditError(error: unknown) {
   if (error instanceof ApiError) {
     if (error.status === 401) return 'Phiên đã hết hạn. Vui lòng đăng nhập lại.'
-    if (error.status === 403) return 'Chỉ quản trị hệ thống mới được xem nhật ký.'
+    if (error.status === 403) return 'Chỉ nhân sự và quản trị hệ thống được xem nhật ký.'
     if (error.status === 404) return 'Không tìm thấy nhật ký.'
     if (error.status === 400) return 'Bộ lọc không hợp lệ. Vui lòng kiểm tra lại.'
   }

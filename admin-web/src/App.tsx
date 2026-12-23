@@ -12,7 +12,7 @@ import {
   TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons'
-import { accountRoute, adminRouteHash, readAdminRoute, routeForRole } from './adminRoute'
+import { accountRoute, adminRouteHash, canViewAuditLogs, readAdminRoute, routeForRole } from './adminRoute'
 import type { AdminRoute } from './adminRoute'
 import type { CatalogDetailKind } from './catalog'
 import { ApiError } from './api'
@@ -150,12 +150,13 @@ export default function App() {
       tokens = await login({ ...credentials, username: credentials.username.trim() })
       const issuedAt = Date.now()
       const profile = await getProfile(tokens.accessToken)
-      if (!roles.has(profile.role.toUpperCase())) {
+      const profileRole = profile.role.toUpperCase()
+      if (!roles.has(profileRole)) {
         await logout(tokens.refreshToken).catch(() => undefined)
         setError('Tài khoản này không có quyền truy cập Web Admin.')
         return
       }
-      navigate(routeForRole(readAdminRoute(), profile.role.toUpperCase() === 'ADMIN'), true)
+      navigate(routeForRole(readAdminRoute(), profileRole), true)
       setSession(createSession(profile, tokens, issuedAt))
     } catch (e) {
       if (tokens) await logout(tokens.refreshToken).catch(() => undefined)
@@ -235,7 +236,7 @@ export default function App() {
 
   const role = session?.profile.role.toUpperCase()
   const canManage = role === 'ADMIN'
-  const current = routeForRole(route, canManage)
+  const current = routeForRole(route, role)
   const { section } = current
   const pageKey = adminRouteHash(current)
   const showAssignments = section === 'assignments'
@@ -339,7 +340,7 @@ export default function App() {
               >
                 Đơn giải trình
               </Button>
-              {canManage && <Button
+              {canViewAuditLogs(role) && <Button
                 {...navBtn(section === 'audit-logs')}
                 icon={<HistoryOutlined />}
                 aria-current={section === 'audit-logs' ? 'page' : undefined}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Button, Card, Descriptions, Form, Input, Modal, Select, Space, Table, Tag, Typography } from 'antd'
+import { Alert, Button, Card, ConfigProvider, Descriptions, Form, Input, Modal, Select, Space, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { ApiError } from './api'
 import { reviewError, requestStatuses, listReviewRequests, reviewRequest } from './leaveRequests'
@@ -232,7 +232,11 @@ export default function LeaveRequestsPage({ accessToken, kind, canChooseDepartme
             </Space>
           : <Space>
               <Button danger disabled={processing} onClick={() => { setDialogError(''); setRejecting(true) }}>Từ chối</Button>
-              <Button type="primary" loading={processing} onClick={() => { void submit() }}>{kind === 'explanation' ? 'Duyệt và bù công' : 'Duyệt đơn'}</Button>
+              <ConfigProvider theme={{ token: { colorPrimary: '#237804', colorPrimaryHover: '#2f8110', colorPrimaryActive: '#135200' } }}>
+                <Button type="primary" loading={processing} onClick={() => { void submit() }}>
+                  {kind === 'explanation' ? 'Duyệt và bù công' : 'Duyệt đơn'}
+                </Button>
+              </ConfigProvider>
             </Space>
         : <Button onClick={() => setSelected(undefined)}>Đóng</Button>}
     >
