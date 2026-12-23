@@ -29,6 +29,8 @@ Lần sai thứ 3 của cùng một tài khoản khóa đăng nhập 30 giây. S
 
 ## Đổi và đặt lại mật khẩu
 
+Trên Web Admin, mục **Tài khoản** hiển thị họ tên, mã nhân viên, phòng ban và chức vụ của người đang đăng nhập.
+
 Chạy `database/11_password_recovery.sql` trước khi khởi động backend phiên bản này. Trên Flutter và Web Admin, mở hồ sơ để đổi mật khẩu hoặc chọn **Quên mật khẩu** ở màn hình đăng nhập. Người dùng nhập tên đăng nhập và email đã đăng ký để xin mã. Mã có hiệu lực 15 phút và chỉ dùng một lần.
 
 Cấu hình SMTP trong user-secrets của backend hoặc biến môi trường. Ví dụ dùng Gmail với cổng STARTTLS 587:
@@ -117,11 +119,11 @@ Khi đơn nghỉ phép được duyệt hoặc từ chối, backend lưu thông 
 
 Tài liệu [cấu hình Firebase cho Android](https://firebase.google.com/docs/android/setup), [đăng ký Firebase Cloud Messaging](https://firebase.google.com/docs/cloud-messaging/flutter/get-started) và [cấu hình Firebase Admin SDK](https://firebase.google.com/docs/admin/setup).
 
-### Nhắc giờ vào ca (UC6)
+### Nhắc chấm công vào và ra (UC6)
 
-Chạy `database/12_shift_reminders.sql` sau các bản cập nhật trước, rồi khởi động lại backend. Bản cập nhật dùng bảng `notifications` hiện có, giữ nguyên 16 bảng và không thêm khóa ngoại.
+Chạy `database/12_shift_reminders.sql` rồi `database/13_checkout_reminders.sql` theo thứ tự trước khi khởi động backend. Các bản cập nhật dùng bảng `notifications` hiện có, giữ nguyên 16 bảng và không thêm khóa ngoại.
 
-Backend tạo lời nhắc khoảng **15 phút trước giờ vào ca** theo giờ Việt Nam. Lời nhắc gồm tên ca và giờ bắt đầu, xuất hiện ở **Trang chủ → Thông báo**. Ca chưa bắt đầu được đối chiếu theo lịch phân ca hiện tại. Khi ca bị đổi giờ, hủy hoặc trùng ngày nghỉ phép đã duyệt, lời nhắc cũ được gỡ khỏi danh sách và không gửi tiếp. Ca đã chấm công vào không phát thêm lời nhắc. Thông báo đã được thiết bị nhận có thể vẫn còn trong khay hệ thống.
+Backend tạo lời nhắc khoảng **15 phút trước giờ vào ca hoặc tan ca** theo giờ Việt Nam. Lời nhắc chấm công ra dành cho nhân viên đã chấm công vào và chưa chấm công ra ở ca đó. Hai loại lời nhắc có tên ca, mốc giờ tương ứng và xuất hiện ở **Trang chủ → Thông báo**. Backend đối chiếu lịch phân ca hiện tại trước khi gửi, bỏ qua ca đã hủy và ngày nghỉ phép đã duyệt. Khi mốc giờ thay đổi, lời nhắc cũ của mốc chưa đến được gỡ khỏi danh sách. Thông báo đã đến thiết bị có thể vẫn còn trong khay hệ thống.
 
 Bật `--dart-define=ENABLE_FCM=true` và làm theo cấu hình Firebase ở trên để nhận thông báo khi app chạy nền. Nếu chỉ cần xem thông báo trong app và cập nhật chuông khi app đang mở, có thể chạy với `--dart-define=ENABLE_NOTICE_POLL=true`.
 

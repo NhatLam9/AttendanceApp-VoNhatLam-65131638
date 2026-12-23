@@ -139,6 +139,7 @@ class _LeavePushState extends State<LeavePush> with WidgetsBindingObserver {
           case 'leave-review':
           case 'explanation-review':
           case 'shift-reminder':
+          case 'shift-checkout-reminder':
             unawaited(_checkReview());
             break;
         }

@@ -221,7 +221,9 @@ class ReviewNotification {
       created = DateTime.parse(json['createdUtc'] as String),
       isRead = json['isRead'] == true,
       requestCode = json['requestCode'] as String?,
-      isShiftReminder = json['refType'] == 'shift-reminder';
+      isShiftReminder =
+          json['refType'] == 'shift-reminder' ||
+          json['refType'] == 'shift-checkout-reminder';
   final int id;
   final String title;
   final String content;

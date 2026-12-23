@@ -8,7 +8,15 @@ export type Tokens = {
   expiresIn: number
 }
 
-export type Profile = { employeeId: string; username: string; role: string }
+export type Profile = {
+  employeeId: string
+  username: string
+  role: string
+  fullName: string
+  employeeCode: string
+  departmentName: string | null
+  positionName: string | null
+}
 
 function post(path: string, body: object, accessToken?: string) {
   return request(`auth/${path}`, {

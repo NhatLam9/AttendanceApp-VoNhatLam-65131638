@@ -399,11 +399,15 @@ export default function App() {
 
               {session ? (
                 <>
-                <Descriptions column={1} bordered items={[
-                  { key: 'user', label: 'Tên đăng nhập', children: session.profile.username },
-                  { key: 'role', label: 'Vai trò', children: <Tag color="green">{roles.get(session.profile.role.toUpperCase())}</Tag> },
-                ]} />
-                <Button style={{ marginTop: 16 }} onClick={() => setPasswordDialog(true)}>Đổi mật khẩu</Button>
+                  <Descriptions column={1} bordered items={[
+                    { key: 'name', label: 'Họ và tên', children: session.profile.fullName },
+                    { key: 'code', label: 'Mã nhân viên', children: session.profile.employeeCode },
+                    { key: 'department', label: 'Phòng ban', children: session.profile.departmentName ?? 'Chưa phân phòng ban' },
+                    { key: 'position', label: 'Chức vụ', children: session.profile.positionName ?? 'Chưa có chức vụ' },
+                    { key: 'user', label: 'Tên đăng nhập', children: session.profile.username },
+                    { key: 'role', label: 'Vai trò', children: <Tag color="green">{roles.get(session.profile.role.toUpperCase())}</Tag> },
+                  ]} />
+                  <Button style={{ marginTop: 16 }} onClick={() => setPasswordDialog(true)}>Đổi mật khẩu</Button>
                 </>
               ) : (
                 <Form<Credentials> layout="vertical" requiredMark={false} onFinish={handleLogin} disabled={busy}>

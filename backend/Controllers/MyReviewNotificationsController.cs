@@ -23,7 +23,7 @@ public sealed class MyReviewNotificationsController(AttendanceDbContext db) : Co
         LEFT JOIN dbo.requests AS r ON r.id = n.ref_id AND r.employee_id = n.employee_id
             AND n.ref_type IN ('leave-review', 'explanation-review')
         WHERE n.employee_id = {employeeId} AND n.deleted = 0
-          AND n.ref_type IN ('leave-review', 'explanation-review', 'shift-reminder')
+          AND n.ref_type IN ('leave-review', 'explanation-review', 'shift-reminder', 'shift-checkout-reminder')
         """);
 
     private static NoticeItem Utc(NoticeItem row) =>
@@ -55,7 +55,7 @@ public sealed class MyReviewNotificationsController(AttendanceDbContext db) : Co
         var updated = await db.Database.ExecuteSqlAsync($"""
             UPDATE dbo.notifications SET review_read_date = COALESCE(review_read_date, SYSUTCDATETIME())
             WHERE id = {id} AND employee_id = {employeeId} AND deleted = 0
-              AND ref_type IN ('leave-review', 'explanation-review', 'shift-reminder')
+              AND ref_type IN ('leave-review', 'explanation-review', 'shift-reminder', 'shift-checkout-reminder')
             """, ct);
         return updated == 0 ? NotFound() : Ok(new { read = true });
     }
@@ -68,7 +68,7 @@ public sealed class MyReviewNotificationsController(AttendanceDbContext db) : Co
             UPDATE dbo.notifications SET review_read_date = SYSUTCDATETIME()
             WHERE employee_id = {employeeId} AND deleted = 0
               AND review_read_date IS NULL
-              AND ref_type IN ('leave-review', 'explanation-review', 'shift-reminder')
+              AND ref_type IN ('leave-review', 'explanation-review', 'shift-reminder', 'shift-checkout-reminder')
             """, ct);
         return Ok(new { updated });
     }
