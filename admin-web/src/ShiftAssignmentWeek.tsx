@@ -14,6 +14,7 @@ type Props = {
 
 export default function ShiftAssignmentWeek({ from, loading, failed, rows, selectedId, onToggle, onCreate }: Props) {
   return <WeekGrid from={from} rows={rows} loading={loading}
+    showEndTime
     label="Lịch phân ca từ thứ hai đến chủ nhật"
     emptyMessage={failed ? 'Chưa tải được lịch tuần' : 'Tuần này chưa có lượt phân ca theo bộ lọc'}
     renderDayAction={(date) => <Button className="assignment-week-add" type="text" size="small" disabled={loading || !onCreate}
@@ -22,9 +23,8 @@ export default function ShiftAssignmentWeek({ from, loading, failed, rows, selec
       <span aria-hidden="true">+</span>
     </Button>}
     renderCard={(row) => <button type="button" className="assignment-week-slot" aria-pressed={selectedId === row.id}
-      key={row.id} onClick={() => onToggle(row)}>
-      <strong>{row.employeeCode} · {row.employeeName}</strong>
-      <span>{row.shiftName} · {row.startTime.slice(0, 5)}–{row.endTime.slice(0, 5)}</span>
+      key={row.id} title={`${row.employeeCode} · ${row.employeeName}`} onClick={() => onToggle(row)}>
+      <strong>{row.employeeName}</strong>
       <span>{row.locationName}</span>
     </button>}
   />

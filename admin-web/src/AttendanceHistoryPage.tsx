@@ -14,7 +14,7 @@ const punchTime = new Intl.DateTimeFormat('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 })
 
-const emptyMessage = 'Tuần này chưa có lượt chấm công hoặc ca nghỉ phép theo bộ lọc.'
+const emptyMessage = 'Tuần này không có kết quả theo bộ lọc.'
 const refreshIntervalMs = 30_000
 
 function displayDate(date: string) {
@@ -25,13 +25,16 @@ function shiftTime(row: AttendanceShift) {
   return `${row.shiftName} · ${row.startTime.slice(0, 5)}–${row.endTime.slice(0, 5)}`
 }
 
-function checkInAppearance(row: AttendanceShift) {
+function attendanceAppearance(row: AttendanceShift) {
+  if (row.isOnLeave) return { tone: 'on-leave', color: 'purple', label: 'Nghỉ phép' }
   if (row.checkIn?.status === 'Late') {
     const minutes = row.checkIn.lateMinutes
     return { tone: 'late', color: 'gold', label: minutes > 0 ? `Đi trễ ${minutes} phút` : 'Đi trễ' }
   }
   if (row.checkIn?.status === 'OnTime') return { tone: 'on-time', color: 'green', label: 'Đúng giờ' }
-  return { tone: 'no-check-in', color: 'default', label: 'Chưa ghi nhận vào' }
+  if (row.checkOut) return { tone: 'pending', color: 'default', label: 'Chưa ghi nhận vào' }
+  if (!row.hasStarted) return { tone: 'pending', color: 'default', label: 'Sắp tới' }
+  return { tone: 'missing', color: 'red', label: 'Chưa chấm công' }
 }
 
 function punchLabel(punch: AttendanceShift['checkIn']) {
@@ -51,11 +54,8 @@ const columns: TableColumnsType<AttendanceShift> = [
   { title: 'Giờ vào', dataIndex: 'checkIn', render: (punch, row) => row.isOnLeave && !punch ? '—' : punchLabel(punch) },
   { title: 'Giờ ra', dataIndex: 'checkOut', render: (punch, row) => row.isOnLeave && !punch ? '—' : punchLabel(punch) },
   { title: 'Trạng thái', key: 'status', render: (_, row) => {
-    const status = checkInAppearance(row)
-    return <Space wrap size={4}>
-      {row.isOnLeave && <Tag color="purple">Nghỉ phép</Tag>}
-      {(!row.isOnLeave || row.checkIn) && <Tag color={status.color}>{status.label}</Tag>}
-    </Space>
+    const status = attendanceAppearance(row)
+    return <Tag color={status.color}>{status.label}</Tag>
   } },
 ]
 
@@ -150,7 +150,9 @@ export default function AttendanceHistoryPage({ accessToken, canExport, openRepo
         <Form<HistoryFilters>
           form={form}
           layout="vertical"
-          onFinish={(values) => setQuery((current) => ({ ...current, ...values, keyword: values.keyword?.trim() }))}
+          onFinish={({ keyword, checkInStatus }) => setQuery(({ from, to }) => ({
+            from, to, keyword: keyword?.trim(), checkInStatus,
+          }))}
         >
           <div className="attendance-filter-row">
             <Form.Item className="attendance-filter-keyword" label="Nhân viên" name="keyword">
@@ -158,6 +160,7 @@ export default function AttendanceHistoryPage({ accessToken, canExport, openRepo
             </Form.Item>
             <Form.Item className="attendance-filter-status" label="Trạng thái" name="checkInStatus">
               <Select allowClear placeholder="Tất cả" options={[
+                { value: 'Missing', label: 'Chưa chấm công' },
                 { value: 'OnTime', label: 'Đúng giờ' },
                 { value: 'Late', label: 'Đi trễ' },
                 { value: 'OnLeave', label: 'Nghỉ phép' },
@@ -208,23 +211,15 @@ export default function AttendanceHistoryPage({ accessToken, canExport, openRepo
             loading={loading}
             label="Lịch sử ghi nhận từ thứ hai đến chủ nhật"
             today={today}
+            showEndTime
             emptyMessage="Tuần này chưa có ca phân công theo bộ lọc."
             renderCard={(row) => {
-              const hasPunch = Boolean(row.checkIn || row.checkOut)
-              const status = checkInAppearance(row)
-              const tone = row.isOnLeave ? 'on-leave' : status.tone
-              const label = hasPunch ? status.label : row.workDate > today ? 'Sắp tới' : 'Chưa chấm công'
+              const status = attendanceAppearance(row)
               return (
-                <div key={row.id} className={`attendance-history-card ${tone}`}>
-                  <strong>{row.employeeCode} · {row.employeeName}</strong>
-                  <span className="attendance-history-meta">{shiftTime(row)}</span>
+                <div key={row.id} className={`attendance-history-card ${status.tone}`} title={status.label}>
+                  <strong>{row.employeeName}</strong>
                   <span className="attendance-history-meta">{row.locationName}</span>
-                  {hasPunch && <>
-                    <span className="attendance-history-meta">Vào {punchLabel(row.checkIn)}</span>
-                    <span className="attendance-history-meta">Ra {punchLabel(row.checkOut)}</span>
-                  </>}
-                  {row.isOnLeave && <span className="attendance-history-badge">Nghỉ phép</span>}
-                  {(!row.isOnLeave || row.checkIn) && <span className="attendance-history-badge">{label}</span>}
+                  <span className="assignment-visually-hidden">{status.label}</span>
                 </div>
               )
             }}

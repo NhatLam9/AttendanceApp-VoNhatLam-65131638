@@ -11,7 +11,7 @@ namespace AttendanceApp.Controllers;
 [ApiController]
 [Authorize(Policy = WebPermissions.Attendance)]
 [Route("api/attendance-history")]
-public sealed class AttendanceHistoryController(AttendanceDbContext db) : ControllerBase
+public sealed class AttendanceHistoryController(AttendanceDbContext db, TimeProvider time) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<AdminAttendanceShift>>> List(
@@ -122,14 +122,21 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
         var rows = db.Database.SqlQueryRaw<HistoryRow>(
             sql, query.From.GetValueOrDefault(), query.To.GetValueOrDefault(), departmentId);
 
-        if (!query.IncludeScheduled)
+        var vietnamNow = time.GetUtcNow().ToOffset(TimeSpan.FromHours(7)).DateTime;
+        var today = DateOnly.FromDateTime(vietnamNow);
+        var localTime = TimeOnly.FromDateTime(vietnamNow);
+
+        if (!query.IncludeScheduled && query.CheckInStatus != "Missing")
             rows = rows.Where(row => row.IsOnLeave || row.CheckInUtc != null || row.CheckOutUtc != null);
         if (query.Keyword?.Trim() is { Length: > 0 } keyword)
             rows = rows.Where(row => row.EmployeeCode.Contains(keyword) || row.EmployeeName.Contains(keyword));
         if (query.CheckInStatus == "OnLeave")
             rows = rows.Where(row => row.IsOnLeave);
+        else if (query.CheckInStatus == "Missing")
+            rows = rows.Where(row => !row.IsOnLeave && row.CheckInUtc == null && row.CheckOutUtc == null &&
+                (row.WorkDate < today || (row.WorkDate == today && row.StartTime <= localTime)));
         else if (query.CheckInStatus is { } status)
-            rows = rows.Where(row => row.CheckInStatus == status);
+            rows = rows.Where(row => !row.IsOnLeave && row.CheckInStatus == status);
 
         var history = await rows.OrderBy(row => row.WorkDate).ThenBy(row => row.StartTime)
             .ThenBy(row => row.EmployeeCode).ThenBy(row => row.Id).ToListAsync(ct);
@@ -138,7 +145,10 @@ public sealed class AttendanceHistoryController(AttendanceDbContext db) : Contro
             row.Id, row.WorkDate, row.EmployeeCode, row.EmployeeName, row.ShiftName,
             row.StartTime, row.EndTime, row.LocationName,
             ToPunch(row.CheckInUtc, row.CheckInStatus, row.LateMinutes.GetValueOrDefault(), row.CheckInAdjusted),
-            ToPunch(row.CheckOutUtc, row.CheckOutStatus, 0, row.CheckOutAdjusted), row.IsOnLeave, row.EmployeeId)).ToList();
+            ToPunch(row.CheckOutUtc, row.CheckOutStatus, 0, row.CheckOutAdjusted), row.IsOnLeave, row.EmployeeId)
+        {
+            HasStarted = row.WorkDate < today || (row.WorkDate == today && row.StartTime <= localTime)
+        }).ToList();
     }
 
     private static AttendancePunch? ToPunch(DateTime? time, string? status, int lateMinutes, bool adjusted) =>
@@ -157,7 +167,7 @@ public sealed class AttendanceHistoryQuery : IValidatableObject
     [Required] public DateOnly? To { get; init; }
     public bool IncludeScheduled { get; init; }
     [StringLength(150)] public string? Keyword { get; init; }
-    [AllowedValues("OnTime", "Late", "OnLeave", null)] public string? CheckInStatus { get; init; }
+    [AllowedValues("OnTime", "Late", "Missing", "OnLeave", null)] public string? CheckInStatus { get; init; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
@@ -194,4 +204,7 @@ public sealed class AttendanceMatrixQuery : IValidatableObject
 
 public sealed record AdminAttendanceShift(long Id, DateOnly WorkDate, string EmployeeCode, string EmployeeName,
     string ShiftName, TimeOnly StartTime, TimeOnly EndTime, string LocationName,
-    AttendancePunch? CheckIn, AttendancePunch? CheckOut, bool IsOnLeave, long EmployeeId);
+    AttendancePunch? CheckIn, AttendancePunch? CheckOut, bool IsOnLeave, long EmployeeId)
+{
+    public bool HasStarted { get; init; }
+}

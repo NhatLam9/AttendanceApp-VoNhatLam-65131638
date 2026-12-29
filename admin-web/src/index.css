@@ -185,6 +185,15 @@ body {
 .assignment-week-grid th:first-child { width: 64px; }
 .assignment-week-grid time { display: block; color: #516175; font-weight: normal; }
 
+.assignment-week-grid--ranges th:first-child { width: 88px; }
+
+.assignment-week-hours {
+  display: grid;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .assignment-week-day {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr) 24px;
@@ -201,15 +210,19 @@ body {
   gap: 3px;
   width: 100%;
   margin-bottom: 6px;
-  padding: 8px;
+  padding: 6px 8px;
   text-align: left;
   color: #21374b;
   background: #f5f9ff;
   border: 1px solid #d9e7f5;
   border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.35;
   cursor: pointer;
   overflow-wrap: anywhere;
 }
+
+.assignment-week-slot:last-child { margin-bottom: 0; }
 
 .assignment-week-slot:hover { border-color: #4e8cdb; }
 .assignment-week-slot[aria-pressed='true'] { background: #dceeff; border-color: #1677ff; }
@@ -233,22 +246,31 @@ body {
   flex-direction: column;
   gap: 3px;
   margin-bottom: 6px;
-  padding: 8px;
+  padding: 6px 8px;
   color: #253444;
   background: #f5f7fa;
   border: 1px solid #dce3ec;
   border-radius: 8px;
+  font-size: 12.5px;
   overflow-wrap: anywhere;
 }
+
+.attendance-history-card:last-child { margin-bottom: 0; }
 
 .assignment-week-grid .assignment-week-future {
   background: #f5f6f8;
 }
 
-.attendance-history-card.no-check-in {
+.attendance-history-card.pending {
   color: #414b59;
   background: #e9ecf0;
   border-color: #d3d9e0;
+}
+
+.attendance-history-card.missing {
+  color: #792e32;
+  background: #fff0f0;
+  border-color: #f1c4c8;
 }
 
 .attendance-history-card.on-time {
@@ -460,26 +482,9 @@ body {
   font-size: 15px;
 }
 
-.attendance-history-card {
-  gap: 4px;
-  padding: 10px;
-  border-radius: 10px;
-  font-size: 12.5px;
-}
-
 .attendance-history-meta {
   opacity: 0.85;
   line-height: 1.35;
-}
-
-.attendance-history-badge {
-  align-self: flex-start;
-  margin-top: 4px;
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 11.5px;
-  font-weight: 600;
-  background: rgba(255, 255, 255, 0.72);
 }
 
 @media (max-width: 900px) {
