@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Checkbox, Dropdown, Form, Input, Modal, Segmented, Select, Space, Table, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import ShiftAssignmentDialog from './ShiftAssignmentDialog'
+import { ShiftAssignmentRow } from './ShiftAssignmentQuickEdit'
+import type { AssignmentQuickEditActions, ShiftAssignmentRowProps } from './ShiftAssignmentQuickEdit'
 import ShiftAssignmentWeek from './ShiftAssignmentWeek'
 import { addDays, assignmentError, currentDateRange, listAssignmentOptions, listAssignments, listAssignmentWeek,
   removeAssignment, todayInVietnam, validAssignmentRange, weekRange } from './shiftAssignments'
@@ -31,6 +33,7 @@ export default function ShiftAssignmentsPage({ accessToken, initialFilters, canE
   const [editTarget, setEditTarget] = useState<Assignment>()
   const [notice, setNotice] = useState('')
   const [selectedId, setSelectedId] = useState<number>()
+  const [quickEditRow, setQuickEditRow] = useState<Assignment>()
   const [deleteTarget, setDeleteTarget] = useState<Assignment>()
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
@@ -122,6 +125,30 @@ export default function ShiftAssignmentsPage({ accessToken, initialFilters, canE
     if (!loading) setSelectedId((current) => current === row.id ? undefined : row.id)
   }
 
+  function beginEdit(row: Assignment) {
+    if (!canCreate || loading) return
+    setQuickEditRow(undefined)
+    setNotice('')
+    setEditTarget(row)
+  }
+
+  function quickEditFor(row: Assignment): AssignmentQuickEditActions | undefined {
+    if (!canCreate || loading) return
+
+    return {
+      open: quickEditRow === row,
+      onOpenChange: (open) => {
+        if (open) {
+          setSelectedId(row.id)
+          setQuickEditRow(row)
+        } else {
+          setQuickEditRow((current) => current === row ? undefined : current)
+        }
+      },
+      onEdit: () => beginEdit(row),
+    }
+  }
+
   function edited(range: DateRange) {
     setEditTarget(undefined)
     setNotice('Đã cập nhật lượt phân ca.')
@@ -173,9 +200,9 @@ export default function ShiftAssignmentsPage({ accessToken, initialFilters, canE
             ],
             onClick: ({ key }) => {
               if (!selected) return
-              setNotice('')
-              if (key === 'edit') setEditTarget(selected)
+              if (key === 'edit') beginEdit(selected)
               if (key === 'remove') {
+                setNotice('')
                 setDeleteError('')
                 setDeleteTarget(selected)
               }
@@ -248,7 +275,8 @@ export default function ShiftAssignmentsPage({ accessToken, initialFilters, canE
       </div>
       {view === 'week' ? <ShiftAssignmentWeek from={query.from} loading={loading}
         rows={loading ? [] : result.data?.items ?? []} failed={Boolean(listError)}
-        selectedId={selectedId} onToggle={toggleSelection} onCreate={canCreate ? beginCreate : undefined} />
+        selectedId={selectedId} onToggle={toggleSelection} onCreate={canCreate ? beginCreate : undefined}
+        quickEditFor={quickEditFor} />
         : <Table<Assignment> rowKey="id" columns={[{
           title: <span className="assignment-visually-hidden">Chọn</span>,
           key: 'select', width: 52, align: 'center',
@@ -259,8 +287,9 @@ export default function ShiftAssignmentsPage({ accessToken, initialFilters, canE
           </span>,
         }, ...columns]} dataSource={loading ? [] : result.data?.items ?? []}
         loading={loading} scroll={{ x: 1090 }}
+        components={{ body: { row: ShiftAssignmentRow } }}
         rowClassName={(row) => selected?.id === row.id ? 'ant-table-row-selected assignment-row' : 'assignment-row'}
-        onRow={(row) => ({ onClick: () => toggleSelection(row) })}
+        onRow={(row): ShiftAssignmentRowProps => ({ onClick: () => toggleSelection(row), quickEdit: quickEditFor(row) })}
         locale={{ emptyText: listError ? 'Chưa tải được lịch phân ca' : loading ? 'Đang tải…' : 'Chưa có lượt phân ca' }}
         pagination={{
           current: query.page, pageSize: query.pageSize, total: result?.data?.total ?? 0,

@@ -1,4 +1,6 @@
 import { Button } from 'antd'
+import ShiftAssignmentQuickEdit from './ShiftAssignmentQuickEdit'
+import type { AssignmentQuickEditActions } from './ShiftAssignmentQuickEdit'
 import WeekGrid from './WeekGrid'
 import type { Assignment } from './shiftAssignments'
 
@@ -10,9 +12,10 @@ type Props = {
   selectedId?: number
   onToggle: (row: Assignment) => void
   onCreate?: (date: string) => void
+  quickEditFor: (row: Assignment) => AssignmentQuickEditActions | undefined
 }
 
-export default function ShiftAssignmentWeek({ from, loading, failed, rows, selectedId, onToggle, onCreate }: Props) {
+export default function ShiftAssignmentWeek({ from, loading, failed, rows, selectedId, onToggle, onCreate, quickEditFor }: Props) {
   return <WeekGrid from={from} rows={rows} loading={loading}
     showEndTime
     label="Lịch phân ca từ thứ hai đến chủ nhật"
@@ -22,10 +25,12 @@ export default function ShiftAssignmentWeek({ from, loading, failed, rows, selec
       onClick={() => onCreate?.(date)}>
       <span aria-hidden="true">+</span>
     </Button>}
-    renderCard={(row) => <button type="button" className="assignment-week-slot" aria-pressed={selectedId === row.id}
-      key={row.id} title={`${row.employeeCode} · ${row.employeeName}`} onClick={() => onToggle(row)}>
-      <strong>{row.employeeName}</strong>
-      <span>{row.locationName}</span>
-    </button>}
+    renderCard={(row) => <ShiftAssignmentQuickEdit key={row.id} actions={quickEditFor(row)}>
+      <button type="button" className="assignment-week-slot" aria-pressed={selectedId === row.id}
+        title={`${row.employeeCode} · ${row.employeeName}`} onClick={() => onToggle(row)}>
+        <strong>{row.employeeName}</strong>
+        <span>{row.locationName}</span>
+      </button>
+    </ShiftAssignmentQuickEdit>}
   />
 }

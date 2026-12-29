@@ -1,5 +1,6 @@
 import { roleDisplayName } from './roleDisplayName'
 import { useEffect, useState } from 'react'
+import type { ComponentPropsWithRef } from 'react'
 import { Alert, Button, Card, Dropdown, Input, Select, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType, TableProps } from 'antd'
 import { ApiError } from './api'
@@ -48,6 +49,27 @@ const actionSuccess = {
   remove: 'Đã xóa nhân viên',
 }
 
+type EmployeeTableRowProps = ComponentPropsWithRef<'tr'> & {
+  quickEdit?: {
+    open: boolean
+    onOpenChange: (open: boolean) => void
+    onEdit: () => void
+  }
+}
+
+function EmployeeTableRow({ quickEdit, ...rowProps }: EmployeeTableRowProps) {
+  const row = <tr {...rowProps} />
+  if (!quickEdit) return row
+
+  return <Dropdown trigger={['contextMenu']} open={quickEdit.open} onOpenChange={quickEdit.onOpenChange}
+    autoFocus menu={{
+      items: [{ key: 'edit', label: 'Chỉnh sửa hồ sơ' }],
+      onClick: quickEdit.onEdit,
+    }}>
+    {row}
+  </Dropdown>
+}
+
 export default function EmployeesPage({ accessToken, currentEmployeeId, initialFilters, onSessionRevoked }: Props) {
   const [searchText, setSearchText] = useState('')
   const [query, setQuery] = useState<EmployeeQuery>(() => ({ ...defaultQuery, ...initialFilters }))
@@ -58,6 +80,7 @@ export default function EmployeesPage({ accessToken, currentEmployeeId, initialF
   const [loadingDetails, setLoadingDetails] = useState(false)
   const [detailsError, setDetailsError] = useState('')
   const [selection, setSelection] = useState<{ id: number; query: EmployeeQuery }>()
+  const [quickEditRow, setQuickEditRow] = useState<{ id: number; query: EmployeeQuery }>()
   const [pendingAction, setPendingAction] = useState<{ employee: Employee; action: EmployeeAction }>()
   const [list, setList] = useState<{
     query: EmployeeQuery; token: string; reload: number; page?: EmployeePage; error?: string
@@ -204,6 +227,8 @@ export default function EmployeesPage({ accessToken, currentEmployeeId, initialF
         {name}
       </Button> },
     { title: 'Tên đăng nhập', dataIndex: 'username', width: 130 },
+    { title: 'Email', dataIndex: 'email', width: 230, ellipsis: true, render: (email: string | null) => email?.trim() || '—' },
+    { title: 'Số điện thoại', dataIndex: 'phone', width: 140, render: (phone: string | null) => phone?.trim() || '—' },
     { title: 'Phòng ban', dataIndex: 'departmentName', key: 'departmentName', sorter: true,
       sortOrder: sortOrder('departmentName'), width: 210, render: (name: string | null) => name ?? '—' },
     { title: 'Chức vụ', dataIndex: 'positionName', width: 140, render: (name: string | null) => name ?? '—' },
@@ -301,8 +326,29 @@ export default function EmployeesPage({ accessToken, currentEmployeeId, initialF
           action={<Button size="small" onClick={() => setReload((value) => value + 1)}>Thử lại</Button>} />
       )}
       <Table<Employee> rowKey="id" dataSource={result?.items ?? []}
-        loading={loading || loadingDetails} onChange={handleTableChange} scroll={{ x: 1150 }}
+        loading={loading || loadingDetails} onChange={handleTableChange} scroll={{ x: 1475 }}
         columns={columns}
+        components={{ body: { row: EmployeeTableRow } }}
+        onRow={(employee): EmployeeTableRowProps => {
+          if (!filters || loading || loadingDetails) return {}
+
+          return { quickEdit: {
+            open: quickEditRow?.id === employee.id && quickEditRow.query === query,
+            onOpenChange: (open) => {
+              if (open) {
+                const row = { id: employee.id, query }
+                setSelection(row)
+                setQuickEditRow(row)
+              } else {
+                setQuickEditRow((current) => current?.id === employee.id ? undefined : current)
+              }
+            },
+            onEdit: () => {
+              setQuickEditRow(undefined)
+              void startEdit(employee)
+            },
+          } }
+        }}
         rowClassName={(employee) => selected?.id === employee.id ? 'ant-table-row-selected' : ''}
         sortDirections={['ascend', 'descend', 'ascend']}
         locale={{ emptyText: listError ? 'Chưa tải được dữ liệu' : loading ? 'Đang tải…' : 'Không tìm thấy nhân viên' }}

@@ -120,7 +120,8 @@ public sealed partial class EmployeesController(AttendanceDbContext db) : Contro
     {
         var employees = db.Database.SqlQueryRaw<EmployeeListItem>("""
             SELECT e.id AS Id, e.employee_code AS EmployeeCode, e.full_name AS FullName,
-                   e.username AS Username, d.id AS DepartmentId, d.department_name AS DepartmentName,
+                   e.username AS Username, e.email AS Email, e.phone AS Phone,
+                   d.id AS DepartmentId, d.department_name AS DepartmentName,
                    p.id AS PositionId, p.position_name AS PositionName, r.role_code AS RoleCode, r.role_name AS RoleName,
                    e.is_locked AS IsLocked
             FROM dbo.employees AS e
@@ -217,6 +218,8 @@ public sealed record EmployeeListItem(
     string EmployeeCode,
     string FullName,
     string Username,
+    string? Email,
+    string? Phone,
     long? DepartmentId,
     string? DepartmentName,
     long? PositionId,

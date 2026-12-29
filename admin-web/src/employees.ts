@@ -5,6 +5,8 @@ export type Employee = {
   employeeCode: string
   fullName: string
   username: string
+  email: string | null
+  phone: string | null
   departmentId: number | null
   departmentName: string | null
   positionId: number | null
