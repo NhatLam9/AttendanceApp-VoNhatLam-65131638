@@ -179,11 +179,12 @@ public sealed partial class EmployeesController
               AND r.role_code = N'ADMIN' AND r.deleted = 0
             """).AnyAsync(ct);
 
-    private async Task ValidateReferences(EmployeeProfileRequest request, CancellationToken ct)
+    private async Task<string?> ValidateReferences(EmployeeProfileRequest request, CancellationToken ct)
     {
-        if (!await db.Database.SqlQuery<long>($"""
-            SELECT id AS [Value] FROM dbo.roles WHERE id = {request.RoleId} AND deleted = 0
-            """).AnyAsync(ct))
+        var roleCode = await db.Database.SqlQuery<string>($"""
+            SELECT role_code AS [Value] FROM dbo.roles WHERE id = {request.RoleId} AND deleted = 0
+            """).SingleOrDefaultAsync(ct);
+        if (roleCode is null)
         {
             ModelState.AddModelError(nameof(request.RoleId), "Vai trò không còn hiệu lực.");
         }
@@ -203,6 +204,8 @@ public sealed partial class EmployeesController
         {
             ModelState.AddModelError(nameof(request.PositionId), "Chức vụ không còn hiệu lực.");
         }
+
+        return roleCode;
     }
 
     private Task<int> RevokeSessions(long id, long actorId, CancellationToken ct) =>

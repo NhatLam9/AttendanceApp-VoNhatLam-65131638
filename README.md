@@ -72,7 +72,7 @@ Sau đăng nhập, mục **Tổng quan** hiển thị số liệu và thao tác 
 
 Dừng backend, sao lưu CSDL, rồi chạy `database/15_request_display_codes.sql` sau bản `14_web_permissions.sql`. Script đổi mã đơn hiện có sang mẫu `GT-yyMMdd-0001` (giải trình) hoặc `NP-yyMMdd-0001` (nghỉ phép). Ngày trong mã là ngày tạo đơn theo giờ Việt Nam. Dãy số dùng chung, tăng liên tục và có thể có khoảng trống. Mã cũ vẫn tìm được trên lịch sử đơn và Web Admin để đối chiếu PDF/QR từng phát hành. ID đơn và liên kết dữ liệu giữ nguyên.
 
-Web Admin tạo mã `NV001` trở đi khi thêm nhân viên mới, nối tiếp dãy mã `NV` đã dùng. Mã, phòng ban và chức vụ của tài khoản hiện có giữ nguyên.
+Chạy `database/16_employee_role_codes.sql` sau bản 15. Khi thêm tài khoản trên Web Admin, hệ thống sinh mã theo vai trò: `NV` cho Nhân viên, `AD` cho Quản trị hệ thống, `QL` cho Quản lý phòng ban và `HR` cho Quản lý nhân sự. Mỗi tiền tố có dãy số riêng, định dạng ít nhất ba chữ số. Vai trò tùy chỉnh dùng dãy `NV`. Đổi vai trò hoặc chức vụ không đổi mã hồ sơ đã cấp.
 
 Tài khoản Nhân viên, Quản lý phòng ban và HR có thể nộp đơn cá nhân trên Flutter. Đơn của người có vai trò Quản lý phòng ban hoặc chức vụ Trưởng phòng/Giám đốc do HR được cấp quyền xử lý. Người nộp không thể duyệt hoặc từ chối đơn của chính mình. Phạm vi phòng ban vẫn do quyền được cấp quyết định.
 

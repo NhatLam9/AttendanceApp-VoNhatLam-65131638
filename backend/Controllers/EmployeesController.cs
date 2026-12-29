@@ -64,15 +64,15 @@ public sealed partial class EmployeesController(AttendanceDbContext db) : Contro
             return Forbid();
         }
 
-        await ValidateReferences(request, ct);
-        if (!ModelState.IsValid)
+        var roleCode = await ValidateReferences(request, ct);
+        if (roleCode is null || !ModelState.IsValid)
         {
             return ValidationProblem(ModelState);
         }
 
         try
         {
-            employeeCode ??= await NextEmployeeCode(ct);
+            employeeCode ??= await NextEmployeeCode(roleCode, ct);
             var ids = await db.Database.SqlQuery<long>($"""
                 INSERT INTO dbo.employees
                     (employee_code, username, password_hash, full_name, email, phone,
@@ -95,16 +95,22 @@ public sealed partial class EmployeesController(AttendanceDbContext db) : Contro
         }
     }
 
-    private async Task<string> NextEmployeeCode(CancellationToken ct)
+    private async Task<string> NextEmployeeCode(string roleCode, CancellationToken ct)
     {
+        var (prefix, sequenceSql) = roleCode switch
+        {
+            "ADMIN" => ("AD", "SELECT NEXT VALUE FOR dbo.AdminDisplayCodeSequence AS [Value]"),
+            "MANAGER" => ("QL", "SELECT NEXT VALUE FOR dbo.ManagerDisplayCodeSequence AS [Value]"),
+            "HR" => ("HR", "SELECT NEXT VALUE FOR dbo.HrDisplayCodeSequence AS [Value]"),
+            _ => ("NV", "SELECT NEXT VALUE FOR dbo.EmployeeDisplayCodeSequence AS [Value]")
+        };
+
         while (true)
         {
-            var numbers = await db.Database.SqlQueryRaw<long>("""
-                SELECT NEXT VALUE FOR dbo.EmployeeDisplayCodeSequence AS [Value]
-                """).ToListAsync(ct);
-            var code = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"NV{numbers.Single():D3}");
+            var numbers = await db.Database.SqlQueryRaw<long>(sequenceSql).ToListAsync(ct);
+            var code = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{prefix}{numbers.Single():D3}");
             if (!await db.Database.SqlQuery<long>($"""
-                SELECT id AS [Value] FROM dbo.employees WHERE employee_code = {code} AND deleted = 0
+                SELECT id AS [Value] FROM dbo.employees WHERE employee_code = {code}
                 """).AnyAsync(ct)) return code;
         }
     }
