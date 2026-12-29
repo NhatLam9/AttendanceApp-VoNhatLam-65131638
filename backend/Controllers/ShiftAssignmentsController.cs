@@ -124,6 +124,9 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
                 """).AnyAsync(ct))
                 return Invalid(nameof(input.DepartmentId), "Phòng ban không còn hiệu lực.");
 
+            var leaveConflict = await FindLeaveConflict(from, to, employeeId, departmentId, scope, weekdaysOnly, ct);
+            if (leaveConflict is not null) return leaveConflict;
+
             var conflict = await db.Database.SqlQuery<AssignmentConflict>($"""
                 SELECT a.work_date AS WorkDate, e.employee_code AS EmployeeCode, s.shift_name AS ShiftName
                 FROM dbo.shift_assignments AS a
@@ -215,6 +218,9 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
                 """).AnyAsync(ct))
                 return Invalid(nameof(input.LocationId), "Điểm chấm công không còn hiệu lực.");
 
+            var leaveConflict = await FindLeaveConflict(workDate, workDate, employeeId, 0, scope, false, ct);
+            if (leaveConflict is not null) return leaveConflict;
+
             var overlaps = await db.Database.SqlQuery<long>($"""
                 SELECT a.id AS [Value]
                 FROM dbo.shift_assignments AS a
@@ -276,6 +282,40 @@ public sealed class ShiftAssignmentsController(AttendanceDbContext db) : Control
                 detail: "Dữ liệu của ca đang thay đổi. Vui lòng thử lại.");
         }
     }
+
+    private async Task<ObjectResult?> FindLeaveConflict(DateOnly from, DateOnly to, long employeeId,
+        long departmentId, AssignmentScope scope, bool weekdaysOnly, CancellationToken ct)
+    {
+        const string sql = $$"""
+            ;WITH Dates AS (
+                SELECT CAST({0} AS date) AS WorkDate
+                UNION ALL
+                SELECT DATEADD(day, 1, WorkDate) FROM Dates WHERE WorkDate < {1}
+            )
+            SELECT TOP (1) dates.WorkDate, e.employee_code AS EmployeeCode, r.request_code AS RequestCode
+            FROM Dates AS dates
+            JOIN dbo.requests AS r ON dates.WorkDate BETWEEN r.from_date AND r.to_date
+            JOIN dbo.request_types AS t ON t.id = r.request_type_id
+            JOIN dbo.employees AS e ON e.id = r.employee_id
+            WHERE {{ApprovedLeaveCalendar.ApprovedLeave}} AND e.deleted = 0
+              AND ({2} = 0 OR e.id = {2})
+              AND ({3} = 0 OR e.department_id = {3})
+              AND ({4} = 0 OR e.department_id = {4})
+              AND ({5} = 0 OR (DATEDIFF(day, '19000101', dates.WorkDate) % 7 + 7) % 7 < 5)
+            ORDER BY dates.WorkDate, e.employee_code, r.id
+            """;
+        var conflicts = await db.Database.SqlQueryRaw<AssignmentLeaveConflict>(
+            sql, from, to, employeeId, departmentId, scope.DepartmentId, weekdaysOnly).ToListAsync(ct);
+        if (conflicts.Count == 0) return null;
+
+        var conflict = conflicts[0];
+        var date = conflict.WorkDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+        return Problem(statusCode: StatusCodes.Status409Conflict,
+            detail: $"Không thể lưu phân ca. Nhân viên {conflict.EmployeeCode} có đơn nghỉ phép " +
+                $"{conflict.RequestCode} đã duyệt cho ngày {date}.");
+    }
+
+    private sealed record AssignmentLeaveConflict(DateOnly WorkDate, string EmployeeCode, string RequestCode);
 
     // Share the assignment write lock with check-in/out before checking its history.
     private Task<long> LockAssignmentEmployee(long id, AssignmentScope scope, CancellationToken ct) =>
