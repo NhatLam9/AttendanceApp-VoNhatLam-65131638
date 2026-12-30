@@ -100,8 +100,20 @@ class _ClockPageState extends State<ClockPage> {
     if (error is ApiFailure && error.status == 401) {
       Navigator.of(context).pop(true);
     } else {
-      setState(() => _error = error is ApiFailure ? error.message : fallback);
+      setState(
+        () => _error = error is ApiFailure ? _attendanceError(error) : fallback,
+      );
     }
+  }
+
+  String _attendanceError(ApiFailure error) {
+    if (error.status != 422) return error.message;
+    final match = RegExp(
+      r'^Bạn đang ngoài vùng chấm công \((\d+) m, bán kính \d+ m\)\.$',
+    ).firstMatch(error.message);
+    final distance = double.tryParse(match?.group(1) ?? '');
+    if (distance == null) return error.message;
+    return 'Ngoài vùng chấm công · Cách điểm ${formatAttendanceDistance(distance)}.';
   }
 
   void _setProgress(String? message) {
@@ -243,7 +255,7 @@ class _ClockPageState extends State<ClockPage> {
       '$label ${formatVietnamTime(punch.checkTime)} · ${attendanceStatusLabel(punch)}';
 
   Widget _panel(Widget child) => Container(
-    padding: const EdgeInsets.all(16),
+    padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 380 ? 12 : 16),
     decoration: BoxDecoration(
       color: Colors.white,
       borderRadius: BorderRadius.circular(12),
@@ -430,9 +442,6 @@ class _ClockPageState extends State<ClockPage> {
         : isInside
         ? 'Trong vùng chấm công'
         : 'Ngoài vùng chấm công';
-    final detail = distance == null
-        ? 'Bán kính cho phép $radius m'
-        : 'Cách điểm ${distance.round()} m · Bán kính $radius m';
     final statusColor = distance == null
         ? _textDark
         : isInside
@@ -448,8 +457,10 @@ class _ClockPageState extends State<ClockPage> {
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
             children: [
               const Text(
                 'Vị trí chấm công',
@@ -510,13 +521,14 @@ class _ClockPageState extends State<ClockPage> {
                               color: statusColor,
                             ),
                           ),
-                          Text(
-                            detail,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: _textMuted,
+                          if (distance != null)
+                            Text(
+                              'Cách điểm ${formatAttendanceDistance(distance)}',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: _textMuted,
+                              ),
                             ),
-                          ),
                         ],
                       ),
                     ),
@@ -543,7 +555,7 @@ class _ClockPageState extends State<ClockPage> {
                   const SizedBox(height: 4),
                   Text(
                     position.accuracy.isFinite && position.accuracy > 0
-                        ? 'GPS lúc ${formatVietnamTime(position.timestamp)} · Sai số khoảng ${position.accuracy.round()} m'
+                        ? 'GPS lúc ${formatVietnamTime(position.timestamp)} · Sai số khoảng ${formatAttendanceDistance(position.accuracy)}'
                         : 'GPS lúc ${formatVietnamTime(position.timestamp)}',
                     style: const TextStyle(fontSize: 12, color: _textMuted),
                   ),
@@ -642,6 +654,7 @@ class _ClockPageState extends State<ClockPage> {
   Widget build(BuildContext context) {
     final shift = _selected;
     final today = _today;
+    final inset = MediaQuery.sizeOf(context).width < 380 ? 12.0 : 16.0;
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -668,7 +681,7 @@ class _ClockPageState extends State<ClockPage> {
           onRefresh: _load,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+            padding: EdgeInsets.fromLTRB(inset, 12, inset, 20),
             children: [
               if (_loading) ...[
                 const LinearProgressIndicator(

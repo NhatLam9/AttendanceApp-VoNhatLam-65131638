@@ -7,7 +7,7 @@ String formatVietnamTime(DateTime value) {
   return '$hour:$minute';
 }
 
-String _formatLateDuration(int totalMinutes) {
+String formatLateDuration(int totalMinutes) {
   final hours = totalMinutes ~/ 60;
   final minutes = totalMinutes % 60;
   if (hours == 0) return '$minutes phút';
@@ -15,8 +15,16 @@ String _formatLateDuration(int totalMinutes) {
   return '${hours}h $minutes phút';
 }
 
+String formatAttendanceDistance(double meters) {
+  final roundedMeters = meters.round();
+  if (roundedMeters < 1000) return '$roundedMeters m';
+  final kilometers = (meters / 1000).toStringAsFixed(1);
+  final value = kilometers.replaceFirst(RegExp(r'\.0$'), '');
+  return "${value.replaceAll('.', ',')} km";
+}
+
 String attendanceStatusLabel(AttendancePunch punch) => switch (punch.status) {
-  'Late' => 'Đi muộn (${_formatLateDuration(punch.lateMinutes)})',
+  'Late' => 'Đi muộn (${formatLateDuration(punch.lateMinutes)})',
   'EarlyLeave' => 'Về sớm',
   'OnTime' => 'Đúng giờ',
   _ => 'Đã ghi nhận',

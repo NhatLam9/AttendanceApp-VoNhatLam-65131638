@@ -179,38 +179,45 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _metric(
-              context,
-              'Công thực tế',
-              workedDays == null ? '—' : '$workedDays ngày',
-            ),
-            _metric(
-              context,
-              'Tổng đi trễ',
-              lateMinutes == null ? '—' : '$lateMinutes phút',
-            ),
-            _metric(context, 'Quỹ phép còn lại ${_month.year}', leaveValue),
-          ],
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            const spacing = 12.0;
+            final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
+            final columns =
+                ((constraints.maxWidth + spacing) / (108 * textScale + spacing))
+                    .floor()
+                    .clamp(1, 3);
+            final width =
+                (constraints.maxWidth - (columns - 1) * spacing) / columns;
+            final metrics = [
+              ('Công thực tế', workedDays == null ? '—' : '$workedDays ngày'),
+              (
+                'Tổng đi trễ',
+                lateMinutes == null ? '—' : formatLateDuration(lateMinutes),
+              ),
+              ('Quỹ phép còn lại ${_month.year}', leaveValue),
+            ];
+            return Wrap(
+              spacing: spacing,
+              runSpacing: 12,
+              children: [
+                for (final (label, value) in metrics)
+                  SizedBox(width: width, child: _metric(context, label, value)),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _metric(BuildContext context, String label, String value) => Expanded(
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: 4),
-          Text(value, style: Theme.of(context).textTheme.titleMedium),
-        ],
-      ),
-    ),
+  Widget _metric(BuildContext context, String label, String value) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: Theme.of(context).textTheme.bodySmall),
+      const SizedBox(height: 4),
+      Text(value, style: Theme.of(context).textTheme.titleMedium),
+    ],
   );
 
   (int, int) _attendanceTotals(List<AttendanceHistoryShift> history) {
@@ -228,12 +235,20 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final width = MediaQuery.sizeOf(context).width;
+    final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    final inset = width < 380 ? 12.0 : 16.0;
+    final compactTitle = width - 152 < 160 * textScale;
     final now = DateTime.now();
     final rows =
         _history?.where((entry) => _matchesStatus(entry, now)).toList() ?? [];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Lịch sử chấm công'),
+        title: Text(
+          compactTitle ? 'Lịch sử' : 'Lịch sử chấm công',
+          semanticsLabel: 'Lịch sử chấm công',
+          style: theme.textTheme.titleMedium,
+        ),
         actions: [
           IconButton(
             onPressed: _loading ? null : () => _explanations(),
@@ -251,7 +266,7 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              padding: EdgeInsets.symmetric(horizontal: inset, vertical: 4),
               child: Row(
                 children: [
                   IconButton(
@@ -284,7 +299,7 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
                 onRefresh: _load,
                 child: ListView.builder(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  padding: EdgeInsets.fromLTRB(inset, 8, inset, 24),
                   itemCount: rows.isEmpty ? 2 : rows.length + 1,
                   itemBuilder: (context, index) {
                     if (index == 0) {

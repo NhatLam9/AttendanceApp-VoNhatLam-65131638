@@ -36,6 +36,9 @@ class AttendanceLocationMap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mapHeight = (MediaQuery.sizeOf(context).height * 0.32)
+        .clamp(128.0, 224.0)
+        .toDouble();
     // Keep the map focused on the assigned site if the device is far away.
     final extent = math.max(
       radiusMeters.toDouble(),
@@ -50,7 +53,7 @@ class AttendanceLocationMap extends StatelessWidget {
     return Semantics(
       label: 'Bản đồ điểm chấm công và bán kính cho phép',
       child: SizedBox(
-        height: 224,
+        height: mapHeight,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(14),
           child: FlutterMap(

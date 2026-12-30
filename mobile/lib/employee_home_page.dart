@@ -60,6 +60,10 @@ class EmployeeHomePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    final compact = size.width < 380 || size.height < 680;
+    final inset = compact ? 14.0 : 20.0;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(
         statusBarColor: Colors.transparent,
@@ -70,6 +74,9 @@ class EmployeeHomePage extends StatelessWidget {
         backgroundColor: const Color(0xFFF1F5FA),
         bottomNavigationBar: NavigationBar(
           backgroundColor: Colors.white,
+          labelBehavior: size.width < 320 * textScale
+              ? NavigationDestinationLabelBehavior.onlyShowSelected
+              : NavigationDestinationLabelBehavior.alwaysShow,
           indicatorColor: const Color(0xFFDDEFFB),
           selectedIndex: 0,
           onDestinationSelected: (index) {
@@ -122,7 +129,10 @@ class EmployeeHomePage extends StatelessWidget {
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 620),
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 28, 20, 28),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: inset,
+                          vertical: compact ? 16 : 24,
+                        ),
                         child: _header(context),
                       ),
                     ),
@@ -135,7 +145,12 @@ class EmployeeHomePage extends StatelessWidget {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 620),
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+                    padding: EdgeInsets.fromLTRB(
+                      inset,
+                      compact ? 12 : 20,
+                      inset,
+                      24,
+                    ),
                     child: _shortcuts(context),
                   ),
                 ),
@@ -197,15 +212,16 @@ class EmployeeHomePage extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
         LayoutBuilder(
           builder: (context, constraints) {
+            final compact = constraints.maxWidth < 360;
             final primary = FilledButton.icon(
               key: const ValueKey('home-clock'),
               style: FilledButton.styleFrom(
                 backgroundColor: Colors.white,
                 foregroundColor: const Color(0xFF074C7A),
-                minimumSize: const Size(0, 56),
+                minimumSize: Size(0, compact ? 48 : 54),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
                   vertical: 8,
@@ -221,7 +237,7 @@ class EmployeeHomePage extends StatelessWidget {
                 foregroundColor: Colors.white,
                 backgroundColor: const Color(0xFF1A6799),
                 side: const BorderSide(color: Color(0xFF78B6DA)),
-                minimumSize: const Size(0, 56),
+                minimumSize: Size(0, compact ? 48 : 54),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
                   vertical: 8,
@@ -267,6 +283,7 @@ class EmployeeHomePage extends StatelessWidget {
             borderRadius: BorderRadius.circular(20),
           ),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: _Shortcut(
@@ -339,7 +356,7 @@ class _Shortcut extends StatelessWidget {
       key: itemKey,
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 6),
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
         child: Column(
           children: [
             _ShortcutIcon(icon),
