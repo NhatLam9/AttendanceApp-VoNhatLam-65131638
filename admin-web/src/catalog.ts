@@ -35,6 +35,22 @@ export type CatalogEntry = CatalogInput & {
 }
 export type CatalogQuery = { page: number; pageSize: number; keyword: string }
 export type CatalogResult = { items: CatalogEntry[]; page: number; pageSize: number; total: number }
+export type QrNoticeResult = { queued: number } | { error: string }
+
+export async function notifyQrAttendance(id: number, token: string): Promise<QrNoticeResult> {
+  try {
+    const response = await request(`work-locations/${id}/qr/notify`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    return await response.json()
+  } catch (failure) {
+    if (failure instanceof ApiError && failure.status === 503) {
+      return { error: 'Backend chưa cấu hình Firebase để gửi thông báo đẩy.' }
+    }
+    return { error: await catalogError('work-locations', failure, 'Không thể gửi thông báo QR.') }
+  }
+}
 
 export function catalogEntryLabel(entry: CatalogEntry) {
   return entry.code ? `${entry.code} · ${entry.name}` : entry.name

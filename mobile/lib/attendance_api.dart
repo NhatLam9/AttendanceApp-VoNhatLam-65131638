@@ -17,12 +17,14 @@ typedef Tokens = ({String access, String refresh});
 class EmployeeProfile {
   EmployeeProfile.fromJson(Map<String, dynamic> json)
     : username = json['username'] as String,
+      employeeId = json['employeeId']?.toString(),
       fullName = json['fullName'] as String?,
       employeeCode = json['employeeCode'] as String?,
       positionName = json['positionName'] as String?,
       departmentName = json['departmentName'] as String?;
 
   final String username;
+  final String? employeeId;
   final String? fullName;
   final String? employeeCode;
   final String? positionName;

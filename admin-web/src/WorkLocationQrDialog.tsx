@@ -1,14 +1,22 @@
 import { useEffect, useState } from 'react'
 import { Alert, Modal, QRCode, Space, Spin, Typography } from 'antd'
 import { ApiError, request } from './api'
+import type { QrNoticeResult } from './catalog'
 
 type QrResult = { name: string; code: string; validForSeconds: number }
 
-export default function WorkLocationQrDialog({ id, name, token, onClose }: {
-  id: number; name: string; token: string; onClose: () => void
+export default function WorkLocationQrDialog({ id, name, token, noticeRequest, onClose }: {
+  id: number; name: string; token: string; noticeRequest: Promise<QrNoticeResult>; onClose: () => void
 }) {
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState<QrNoticeResult>()
+
+  useEffect(() => {
+    let active = true
+    void noticeRequest.then((result) => { if (active) setNotice(result) })
+    return () => { active = false }
+  }, [noticeRequest])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -61,6 +69,11 @@ export default function WorkLocationQrDialog({ id, name, token, onClose }: {
         : code ? <QRCode value={code} size={280} bgColor="#fff" aria-label={`Mã QR chấm công tại ${name}`} />
         : <Spin />}
       <Typography.Text type="secondary">Quét bằng app Chấm công tại điểm này. Mã tự làm mới.</Typography.Text>
+      {notice && ('error' in notice
+        ? <Alert type="warning" showIcon title={notice.error} />
+        : <Typography.Text type="secondary" role="status">
+            {notice.queued > 0 ? `Đã xếp thông báo cho ${notice.queued} nhân viên.` : 'Không có nhân viên mới cần thông báo.'}
+          </Typography.Text>)}
     </Space>
   </Modal>
 }

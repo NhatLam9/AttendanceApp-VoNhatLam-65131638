@@ -6,7 +6,7 @@ import CatalogEntryDialog from './CatalogEntryDialog'
 import RequestTemplateDialog from './RequestTemplateDialog'
 import WorkLocationQrDialog from './WorkLocationQrDialog'
 import type { CatalogAction } from './CatalogEntryDialog'
-import { catalogEntryLabel, catalogError, employeeCatalogs, getCatalog } from './catalog'
+import { catalogEntryLabel, catalogError, employeeCatalogs, getCatalog, notifyQrAttendance } from './catalog'
 import type { CatalogDetailKind, CatalogEntry, CatalogKind, CatalogQuery, CatalogResult } from './catalog'
 import { catalogKinds, configurationKinds } from './adminRoute'
 import type { CatalogRoute } from './adminRoute'
@@ -48,7 +48,9 @@ function CatalogTable({ kind, accessToken, onDetails }: {
 }) {
   const { label, noun } = employeeCatalogs[kind]
   const isLocation = kind === 'work-locations'
-  const [qrLocation, setQrLocation] = useState<CatalogEntry>()
+  const [qrLocation, setQrLocation] = useState<{
+    entry: CatalogEntry; noticeRequest: ReturnType<typeof notifyQrAttendance>
+  }>()
   const [template, setTemplate] = useState<CatalogEntry>()
   function openDetails(row: CatalogEntry) {
     if (kind === 'request-types') setTemplate(row)
@@ -175,7 +177,7 @@ function CatalogTable({ kind, accessToken, onDetails }: {
               if (key === 'details') {
                 openDetails(entry)
               } else if (key === 'qr') {
-                setQrLocation(entry)
+                setQrLocation({ entry, noticeRequest: notifyQrAttendance(entry.id, accessToken) })
               } else if (key === 'edit' || key === 'remove') {
                 setNotice('')
                 setAction({ kind: key, entry })
@@ -211,7 +213,8 @@ function CatalogTable({ kind, accessToken, onDetails }: {
           showSizeChanger: true,
           showTotal: (total) => `${total} ${noun}`,
         }} />
-      {qrLocation && <WorkLocationQrDialog id={qrLocation.id} name={qrLocation.name} token={accessToken}
+      {qrLocation && <WorkLocationQrDialog id={qrLocation.entry.id} name={qrLocation.entry.name} token={accessToken}
+        noticeRequest={qrLocation.noticeRequest}
         onClose={() => setQrLocation(undefined)} />}
       {template && <RequestTemplateDialog key={template.id} entry={template} accessToken={accessToken} onClose={() => setTemplate(undefined)} />}
       {action && <CatalogEntryDialog kind={kind} accessToken={accessToken} action={action}

@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'attendance_api.dart';
 import 'attendance_history_page.dart';
-import 'clock_page.dart';
 import 'employee_profile_page.dart';
 import 'requests_menu_page.dart';
 import 'review_notifications_page.dart';
@@ -16,11 +15,13 @@ class EmployeeHomePage extends StatelessWidget {
     required this.session,
     required this.profile,
     required this.onSignedOut,
+    required this.onOpenClock,
   });
 
   final AttendanceSession session;
   final EmployeeProfile profile;
   final ValueChanged<String?> onSignedOut;
+  final VoidCallback onOpenClock;
 
   static const _blue = Color(0xFF086BAA);
   static const _ink = Color(0xFF152B42);
@@ -210,8 +211,7 @@ class EmployeeHomePage extends StatelessWidget {
                   vertical: 8,
                 ),
               ),
-              onPressed: () =>
-                  _open(context, (_) => ClockPage(session: session)),
+              onPressed: onOpenClock,
               icon: const Icon(Icons.fingerprint_rounded),
               label: const Text('Chấm công'),
             );

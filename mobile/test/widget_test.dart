@@ -88,8 +88,8 @@ void main() {
                   'checkInOpen': true,
                   'checkIn': {
                     'status': 'Late',
-                    'checkTime': '2026-12-09T01:15:00Z',
-                    'lateMinutes': 15,
+                    'checkTime': '2026-12-09T03:57:30Z',
+                    'lateMinutes': 178,
                   },
                 },
                 {
@@ -147,8 +147,8 @@ void main() {
                 'locationName': 'Văn phòng chính',
                 'checkIn': {
                   'status': 'Late',
-                  'checkTime': '2026-12-09T01:15:00Z',
-                  'lateMinutes': 15,
+                  'checkTime': '2026-12-09T01:15:30Z',
+                  'lateMinutes': 16,
                 },
                 'checkOut': null,
               },
@@ -225,7 +225,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('home-history')));
     await tester.pumpAndSettle();
-    expect(find.text('Vào 08:15 · Đi muộn (15 phút)'), findsOneWidget);
+    expect(find.text('Vào 08:15 · Đi muộn (16 phút)'), findsOneWidget);
     expect(find.text('Ra · Chưa ghi nhận'), findsOneWidget);
     expect(find.text('Nghỉ phép'), findsOneWidget);
     expect(find.text('Vào · Chưa ghi nhận'), findsNothing);
@@ -240,7 +240,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('home-clock')));
     await tester.pumpAndSettle();
-    expect(find.text('Vào 08:15 · Đi muộn (15 phút)'), findsOneWidget);
+    expect(find.text('Vào 10:57 · Đi muộn (2h 58 phút)'), findsOneWidget);
     expect(find.text('Chấm công vào'), findsNothing);
     expect(find.text('Chấm công ra'), findsOneWidget);
     expect(find.text('Vị trí chấm công'), findsOneWidget);

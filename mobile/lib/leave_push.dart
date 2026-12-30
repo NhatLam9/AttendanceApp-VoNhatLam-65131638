@@ -7,6 +7,27 @@ import 'package:material_ui/material_ui.dart';
 
 import 'attendance_api.dart';
 
+const attendanceFcmEnabled = bool.fromEnvironment('ENABLE_FCM');
+bool get supportsAttendanceFcm =>
+    attendanceFcmEnabled &&
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS);
+
+Future<FirebaseApp>? _firebaseInitialization;
+
+Future<void> initializeAttendanceFirebase() async {
+  if (Firebase.apps.isNotEmpty) return;
+  final initialization = _firebaseInitialization ??= Firebase.initializeApp();
+  try {
+    await initialization;
+  } finally {
+    if (identical(_firebaseInitialization, initialization)) {
+      _firebaseInitialization = null;
+    }
+  }
+}
+
 class ReviewNoticeScope extends InheritedNotifier<ValueNotifier<int>> {
   const ReviewNoticeScope({super.key, required ValueNotifier<int> unread, required super.child})
       : super(notifier: unread);
@@ -41,8 +62,7 @@ class LeavePush extends StatefulWidget {
 }
 
 class _LeavePushState extends State<LeavePush> with WidgetsBindingObserver {
-  static const _enabled = bool.fromEnvironment('ENABLE_FCM');
-  static const _pollEnabled = bool.fromEnvironment('ENABLE_NOTICE_POLL', defaultValue: _enabled);
+  static const _pollEnabled = bool.fromEnvironment('ENABLE_NOTICE_POLL', defaultValue: attendanceFcmEnabled);
 
   StreamSubscription<String>? _registration;
   StreamSubscription<RemoteMessage>? _messages;
@@ -89,11 +109,7 @@ class _LeavePushState extends State<LeavePush> with WidgetsBindingObserver {
     }
   }
 
-  bool get _supported =>
-      _enabled &&
-      !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS);
+  bool get _supported => supportsAttendanceFcm;
 
   @override
   void initState() {
@@ -120,7 +136,7 @@ class _LeavePushState extends State<LeavePush> with WidgetsBindingObserver {
     if (_connecting) return;
     _connecting = true;
     try {
-      if (Firebase.apps.isEmpty) await Firebase.initializeApp();
+      await initializeAttendanceFirebase();
       if (!mounted) return;
       final messaging = FirebaseMessaging.instance;
       final settings = await messaging.requestPermission();

@@ -34,11 +34,13 @@ internal sealed class LeavePushWorker(IServiceScopeFactory scopes, FirebaseMessa
         var lease = Guid.NewGuid();
         var claimed = await db.Database.SqlQuery<PendingPush>($"""
             ;WITH candidate AS (
-                SELECT TOP (1) id, employee_id, ref_type, title, shift_starts_utc, shift_ends_utc,
+                SELECT TOP (1) id, employee_id, ref_type, ref_id, title, content, created_date, shift_starts_utc, shift_ends_utc,
                        push_attempts, push_next_attempt, push_lease_id
                 FROM dbo.notifications WITH (UPDLOCK, READPAST, READCOMMITTEDLOCK)
                 WHERE deleted = 0 AND push_completed_date IS NULL
                   AND (ref_type IN ('leave-review', 'explanation-review')
+                    OR (ref_type = 'qr-attendance'
+                        AND created_date > DATEADD(SECOND, {-QrAttendanceRecipients.PushLifetimeSeconds}, SYSUTCDATETIME()))
                     OR (ref_type IN ('shift-reminder', 'shift-checkout-reminder')
                         AND COALESCE(shift_ends_utc, shift_starts_utc) > SYSUTCDATETIME()))
                   AND COALESCE(push_next_attempt, created_date) <= SYSUTCDATETIME()
@@ -48,18 +50,24 @@ internal sealed class LeavePushWorker(IServiceScopeFactory scopes, FirebaseMessa
             UPDATE candidate SET push_lease_id = {lease},
                 push_attempts = push_attempts + 1, push_next_attempt = DATEADD(MINUTE, 5, SYSUTCDATETIME())
             OUTPUT INSERTED.id AS Id, INSERTED.employee_id AS EmployeeId, INSERTED.ref_type AS RefType,
-                   INSERTED.push_attempts AS Attempts, INSERTED.title AS Title,
+                   INSERTED.push_attempts AS Attempts, INSERTED.title AS Title, INSERTED.content AS Content,
+                   INSERTED.ref_id AS RefId, INSERTED.created_date AS CreatedDate,
                    COALESCE(INSERTED.shift_ends_utc, INSERTED.shift_starts_utc) AS ShiftReminderDueUtc
             """).ToListAsync(ct);
         var item = claimed.SingleOrDefault();
         if (item is null) return false;
+        var isQr = item.RefType == "qr-attendance";
         var pushBody = item.RefType switch
         {
+            "qr-attendance" => item.Content,
             "explanation-review" => "Đơn giải trình đã được xử lý. Mở ứng dụng để xem kết quả.",
             _ => "Đơn nghỉ phép đã được xử lý. Mở ứng dụng để xem kết quả."
         };
-        var pushTitle = item.ShiftReminderDueUtc.HasValue ? item.Title : PushTitle;
-        var tag = item.ShiftReminderDueUtc.HasValue ? $"shift-{item.Id}" : $"leave-{item.Id}";
+        var pushTitle = isQr || item.ShiftReminderDueUtc.HasValue ? item.Title : PushTitle;
+        var tag = isQr ? $"qr-{item.RefId}" : item.ShiftReminderDueUtc.HasValue ? $"shift-{item.Id}" : $"leave-{item.Id}";
+        var data = new Dictionary<string, string> { ["type"] = item.RefType };
+        if (isQr)
+            data["employeeId"] = item.EmployeeId.ToString(CultureInfo.InvariantCulture);
 
         var devices = await db.Database.SqlQuery<Device>($"""
             SELECT d.id AS Id, d.fcm_token AS Fid, d.updated_date AS UpdatedDate
@@ -83,7 +91,24 @@ internal sealed class LeavePushWorker(IServiceScopeFactory scopes, FirebaseMessa
             var body = pushBody;
             TimeSpan? timeToLive = null;
             var apnsHeaders = new Dictionary<string, string> { ["apns-collapse-id"] = tag };
-            if (item.ShiftReminderDueUtc is { } dueUtc)
+            if (isQr)
+            {
+                var expires = new DateTimeOffset(DateTime.SpecifyKind(item.CreatedDate, DateTimeKind.Utc))
+                    .AddSeconds(QrAttendanceRecipients.PushLifetimeSeconds);
+                if (expires <= DateTimeOffset.UtcNow || !await CanSendQr(db, item, lease, ct))
+                {
+                    retry = false;
+                    break;
+                }
+                timeToLive = expires - DateTimeOffset.UtcNow;
+                if (timeToLive <= TimeSpan.Zero)
+                {
+                    retry = false;
+                    break;
+                }
+                apnsHeaders["apns-expiration"] = expires.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+            }
+            else if (item.ShiftReminderDueUtc is { } dueUtc)
             {
                 // Recheck after claiming so changes made in Web Admin take effect before delivery.
                 var currentBody = await db.Database.SqlQuery<string>($"""
@@ -112,11 +137,12 @@ internal sealed class LeavePushWorker(IServiceScopeFactory scopes, FirebaseMessa
                 {
                     Fid = device.Fid,
                     Notification = new Notification { Title = pushTitle, Body = body },
-                    Data = new Dictionary<string, string> { ["type"] = item.RefType },
+                    Data = data,
                     Android = new AndroidConfig
                     {
                         Notification = new AndroidNotification { Tag = tag },
-                        TimeToLive = timeToLive
+                        TimeToLive = timeToLive,
+                        Priority = isQr ? Priority.High : null
                     },
                     Apns = new ApnsConfig { Headers = apnsHeaders }
                 }, sendTimeout.Token);
@@ -156,7 +182,19 @@ internal sealed class LeavePushWorker(IServiceScopeFactory scopes, FirebaseMessa
         return true;
     }
 
+    private static async Task<bool> CanSendQr(AttendanceDbContext db, PendingPush item, Guid lease, CancellationToken ct)
+    {
+        const string sql = $$"""
+            SELECT n.id AS [Value]
+            FROM dbo.notifications AS n
+            JOIN ({{QrAttendanceRecipients.ActiveShifts}}) AS active
+                ON active.employee_id = n.employee_id AND active.work_location_id = n.ref_id
+            WHERE n.id = {0} AND n.push_lease_id = {1} AND n.deleted = 0
+            """;
+        return await db.Database.SqlQueryRaw<long>(sql, item.Id, lease).AnyAsync(ct);
+    }
+
     private sealed record Device(long Id, string Fid, DateTime UpdatedDate);
     private sealed record PendingPush(long Id, long EmployeeId, string RefType, int Attempts,
-        string Title, DateTime? ShiftReminderDueUtc);
+        string Title, string Content, long? RefId, DateTime CreatedDate, DateTime? ShiftReminderDueUtc);
 }

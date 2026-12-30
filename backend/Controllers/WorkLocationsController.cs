@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AttendanceApp.Controllers;
 
 [Route("api/work-locations")]
-public sealed class WorkLocationsController(AttendanceDbContext db)
+public sealed class WorkLocationsController(AttendanceDbContext db, IConfiguration configuration)
     : WorkConfigurationController<WorkLocationInput, WorkLocationItem>(db)
 {
     private protected override AuditedTable AuditTable => AuditedTable.WorkLocations;
@@ -21,10 +21,7 @@ public sealed class WorkLocationsController(AttendanceDbContext db)
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Qr(long id, CancellationToken ct)
     {
-        var point = await Db.Database.SqlQuery<QrLocation>($"""
-            SELECT location_name AS Name, qr_secret AS Secret
-            FROM dbo.work_locations WHERE id = {id} AND deleted = 0
-            """).SingleOrDefaultAsync(ct);
+        var point = await FindQrLocation(id, ct);
         if (point is null) return NotFound();
 
         var now = DateTimeOffset.UtcNow;
@@ -34,6 +31,43 @@ public sealed class WorkLocationsController(AttendanceDbContext db)
 
         return Ok(new { point.Name, Code = code, ValidForSeconds = AttendanceRules.QrLifetimeSeconds });
     }
+
+    [HttpPost("{id:long:min(1)}/qr/notify")]
+    public async Task<IActionResult> NotifyQr(long id, CancellationToken ct)
+    {
+        if (!long.TryParse(User.FindFirst("sub")?.Value, out var actor) || actor <= 0) return Forbid();
+        if (string.IsNullOrWhiteSpace(configuration["Firebase:ProjectId"]))
+            return Problem(statusCode: 503, detail: "Backend chưa cấu hình Firebase để gửi thông báo đẩy.");
+
+        var point = await FindQrLocation(id, ct);
+        if (point is null) return NotFound();
+        if (AttendanceRules.CreateQr(id, point.Secret, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) is null)
+            return Problem(statusCode: 409, detail: "Điểm chấm công chưa có khóa phát QR hợp lệ.");
+
+        var body = $"Mã QR đang hiển thị tại {point.Name}. Mở Chấm công để thực hiện.";
+        const string sql = $$"""
+            ;WITH eligible AS ({{QrAttendanceRecipients.ActiveShifts}})
+            INSERT INTO dbo.notifications (employee_id, title, content, ref_type, ref_id, created_user, updated_user)
+            SELECT eligible.employee_id, N'QR chấm công đã được phát', {0}, 'qr-attendance', {1}, {2}, {2}
+            FROM eligible
+            WHERE eligible.work_location_id = {1}
+              AND NOT EXISTS (
+                  SELECT 1 FROM dbo.notifications AS n WITH (UPDLOCK, HOLDLOCK)
+                  WHERE n.employee_id = eligible.employee_id AND n.ref_type = 'qr-attendance'
+                    AND n.ref_id = {1} AND n.deleted = 0
+                    AND n.created_date > DATEADD(SECOND, -30, SYSUTCDATETIME())
+              );
+            SELECT @@ROWCOUNT AS [Value];
+            """;
+        var counts = await Db.Database.SqlQueryRaw<int>(sql, body, id, actor).ToListAsync(ct);
+        return Ok(new { Queued = counts.Single() });
+    }
+
+    private Task<QrLocation?> FindQrLocation(long id, CancellationToken ct) =>
+        Db.Database.SqlQuery<QrLocation>($"""
+            SELECT location_name AS Name, qr_secret AS Secret
+            FROM dbo.work_locations WHERE id = {id} AND deleted = 0
+            """).SingleOrDefaultAsync(ct);
 
     private sealed record QrLocation(string Name, string? Secret);
 
