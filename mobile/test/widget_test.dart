@@ -160,6 +160,13 @@ void main() {
           case '/api/requests/leave':
             expect(request.headers['Authorization'], 'Bearer access-2');
             return jsonResponse([]);
+          case '/api/me/review-notifications/summary':
+            expect(request.method, 'GET');
+            expect(
+              request.headers['Authorization'],
+              isIn(['Bearer access-1', 'Bearer access-2']),
+            );
+            return jsonResponse({'unread': 0, 'latest': null});
           case '/api/auth/logout':
             expect(jsonDecode(request.body)['refreshToken'], 'refresh-2');
             return http.Response('', 204);
@@ -303,14 +310,15 @@ void main() {
     await tester.tap(find.text('Lấy vị trí'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Ngoài vùng chấm công'));
-    expect(find.text('Cách điểm 222 m · Bán kính 100 m'), findsOneWidget);
+    expect(find.text('Cách điểm 222 m'), findsOneWidget);
+    expect(find.textContaining('Bán kính'), findsNothing);
 
     latitude = 10.776889;
     await tester.ensureVisible(find.text('Lấy lại vị trí'));
     await tester.tap(find.text('Lấy lại vị trí'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Trong vùng chấm công'));
-    expect(find.text('Cách điểm 0 m · Bán kính 100 m'), findsOneWidget);
+    expect(find.text('Cách điểm 0 m'), findsOneWidget);
     expect(
       requests.where((r) => r.url.path == '/api/me/attendance/12'),
       isEmpty,
@@ -391,6 +399,14 @@ void main() {
           case '/api/auth/logout':
             expect(jsonDecode(request.body), {'refreshToken': 'old-refresh'});
             return http.Response('', 204);
+          case '/api/me/review-notifications/summary':
+            expect(request.method, 'GET');
+            expect(request.headers['Authorization'], 'Bearer new-access');
+            return http.Response(
+              jsonEncode({'unread': 0, 'latest': null}),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            );
           default:
             throw StateError('Unexpected route ${request.url.path}');
         }
@@ -417,7 +433,12 @@ void main() {
       await tester.tap(find.text('Đăng nhập'));
       await tester.pumpAndSettle();
 
-      expect(paths, ['/api/auth/login', '/api/auth/me', '/api/auth/logout']);
+      expect(paths, [
+        '/api/auth/login',
+        '/api/auth/me',
+        '/api/auth/logout',
+        '/api/me/review-notifications/summary',
+      ]);
       expect(await session.storage.read(key: api.storageKey), 'new-refresh');
       expect(find.byKey(const ValueKey('home-clock')), findsOneWidget);
       expect(find.text('Đăng nhập nhân viên'), findsNothing);
