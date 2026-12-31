@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'attendance_api.dart';
+import 'status_notification_dialog.dart';
 
 const attendanceFcmEnabled = bool.fromEnvironment('ENABLE_FCM');
 bool get supportsAttendanceFcm =>
@@ -62,7 +63,11 @@ class LeavePush extends StatefulWidget {
 }
 
 class _LeavePushState extends State<LeavePush> with WidgetsBindingObserver {
-  static const _pollEnabled = bool.fromEnvironment('ENABLE_NOTICE_POLL', defaultValue: attendanceFcmEnabled);
+  static const _pollEnabled = bool.fromEnvironment(
+    'ENABLE_NOTICE_POLL',
+    defaultValue: true,
+  );
+  static const _pollInterval = Duration(seconds: 10);
 
   StreamSubscription<String>? _registration;
   StreamSubscription<RemoteMessage>? _messages;
@@ -85,21 +90,23 @@ class _LeavePushState extends State<LeavePush> with WidgetsBindingObserver {
       final previous = _lastReviewNotice;
       _lastReviewNotice = latest?.id ?? 0;
       if (latest != null && previous != null && latest.id > previous && !latest.isRead && _foreground) {
-        await showDialog<void>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-            icon: const Icon(Icons.notifications_active_outlined),
-            title: Text(latest.isShiftReminder ? latest.title : 'Đã xử lí'),
-            content: Text([
-              latest.content,
-              if (latest.requestCode != null) 'Mã đơn: ${latest.requestCode}',
-              'Xem lại tại biểu tượng chuông thông báo trên Trang chủ.',
-            ].join('\n\n')),
-            actions: [FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Đóng'),
-            )],
-          ),
+        final type = latest.isShiftReminder
+            ? NotificationStatusType.info
+            : NotificationStatusType.fromReviewMessage(latest.content);
+        final isLeave = latest.requestCode?.startsWith('NP-') ?? false;
+        await StatusNotificationDialog.show(
+          context,
+          type: type,
+          title: latest.isShiftReminder ? latest.title : 'Đã xử lý',
+          message: latest.content,
+          code: latest.requestCode,
+          messageIcon: latest.isShiftReminder
+              ? Icons.access_time
+              : isLeave
+              ? (type == NotificationStatusType.rejected
+                    ? Icons.event_busy_outlined
+                    : Icons.event_available_outlined)
+              : Icons.description_outlined,
         );
       }
     } catch (_) {
@@ -118,7 +125,10 @@ class _LeavePushState extends State<LeavePush> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     if (_pollEnabled) {
       unawaited(_checkReview());
-      _reviewTimer = Timer.periodic(const Duration(seconds: 15), (_) => unawaited(_checkReview()));
+      _reviewTimer = Timer.periodic(
+        _pollInterval,
+        (_) => unawaited(_checkReview()),
+      );
     }
     if (_supported) unawaited(_connect());
   }

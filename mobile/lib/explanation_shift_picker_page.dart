@@ -43,7 +43,7 @@ class _ExplanationShiftPickerPageState extends State<ExplanationShiftPickerPage>
   }
 
   String _problem(AttendanceHistoryShift row) => [
-    if (row.checkIn == null) 'Thiếu giờ vào' else if (needsExplanationIn(row)) 'Đi trễ ${row.checkIn!.lateMinutes} phút',
+    if (row.checkIn == null) 'Thiếu giờ vào' else if (needsExplanationIn(row)) 'Đi trễ ${formatLateDuration(row.checkIn!.lateMinutes)}',
     if (row.checkOut == null) 'Thiếu giờ ra' else if (needsExplanationOut(row)) 'Về sớm',
   ].join(' · ');
 

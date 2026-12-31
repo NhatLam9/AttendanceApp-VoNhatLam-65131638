@@ -22,6 +22,7 @@ void main() {
       var reads = 0;
       var pdfReads = 0;
       var cancellations = 0;
+      var previewAvailable = 0;
 
       http.Response response(Object data, [int status = 200]) => http.Response(
         jsonEncode(data),
@@ -48,6 +49,17 @@ void main() {
               'pendingDays': pending,
               'remainingDays': 10,
               'availableDays': 10 - pending,
+            });
+          case '/api/requests/leave/preview':
+            expect(request.method, 'GET');
+            expect(request.url.queryParameters['fromDate'],
+                request.url.queryParameters['toDate']);
+            return response({
+              'scheduledDays': 1,
+              'availableDays': previewAvailable,
+              'warning': previewAvailable == 0
+                  ? 'Số ngày xin nghỉ vượt quỹ phép có thể đăng ký.'
+                  : null,
             });
           case '/api/requests/leave':
             expect(request.headers['Authorization'], 'Bearer access');
@@ -108,6 +120,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Chọn'));
       await tester.pumpAndSettle();
+      expect(find.text('Số ngày xin nghỉ vượt quỹ phép có thể đăng ký.'), findsOneWidget);
+      expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Gửi đơn')).onPressed, isNull);
+      expect(attempts, 0);
+      previewAvailable = 1;
+      await tester.tap(find.textContaining('Đến ngày '));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chọn'));
+      await tester.pumpAndSettle();
+      expect(find.text('Số ngày xin nghỉ vượt quỹ phép có thể đăng ký.'), findsNothing);
       await tester.ensureVisible(find.byType(TextFormField));
       await tester.enterText(find.byType(TextFormField), 'Việc gia đình');
 

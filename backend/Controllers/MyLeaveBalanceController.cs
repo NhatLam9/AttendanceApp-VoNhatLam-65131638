@@ -2,7 +2,6 @@ using AttendanceApp.Auth;
 using AttendanceApp.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace AttendanceApp.Controllers;
 
@@ -12,30 +11,21 @@ namespace AttendanceApp.Controllers;
 public sealed class MyLeaveBalanceController(AttendanceDbContext db) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> Get([FromQuery] int? year, CancellationToken ct)
+    public async Task<IActionResult> Get([FromQuery] int? year, [FromQuery] int? month, CancellationToken ct)
     {
         if (!long.TryParse(User.FindFirst("sub")?.Value, out var employeeId) || employeeId <= 0)
             return Forbid();
         var period = year ?? DateTime.UtcNow.AddHours(7).Year;
         if (period is < 1 or > 9999) return BadRequest("Năm không hợp lệ.");
-        var start = new DateOnly(period, 1, 1);
-        var end = new DateOnly(period, 12, 31);
-        var row = await db.Database.SqlQuery<BalanceRow>($"""
-            SELECT b.total_days AS TotalDays, b.used_days AS UsedDays,
-                   COALESCE((SELECT SUM(r.leave_days) FROM dbo.requests AS r
-                             JOIN dbo.request_types AS t ON t.id=r.request_type_id
-                             WHERE r.employee_id=b.employee_id AND t.type_code=N'LEAVE'
-                               AND r.deleted=0 AND r.status='Pending'
-                               AND r.from_date BETWEEN {start} AND {end}
-                               AND t.deduct_leave=1), 0) AS PendingDays
-            FROM dbo.leave_balances AS b
-            WHERE b.employee_id={employeeId} AND b.balance_year={period} AND b.deleted=0
-            """).SingleOrDefaultAsync(ct);
-        if (row is null) return Ok(new { year = period, allocated = false, totalDays = 0m,
-            usedDays = 0m, pendingDays = 0m, remainingDays = 0m, availableDays = 0m });
-        return Ok(new { year = period, allocated = true, row.TotalDays, row.UsedDays, row.PendingDays,
-            remainingDays = Math.Max(0m, row.TotalDays-row.UsedDays),
-            availableDays = Math.Max(0m, row.TotalDays-row.UsedDays-row.PendingDays) });
+        var vietnamNow = DateTime.UtcNow.AddHours(7);
+        var effectiveMonth = month ?? (period < vietnamNow.Year ? 12 : period == vietnamNow.Year ? vietnamNow.Month : 1);
+        if (effectiveMonth is < 1 or > 12) return BadRequest("Tháng không hợp lệ.");
+        var ledger = await LeaveQuotaLedger.LoadAsync(db, employeeId, period, ct);
+        var total = ledger?.GrantedThrough(effectiveMonth) ?? 0m;
+        var used = ledger?.UsedThrough(effectiveMonth) ?? 0m;
+        return Ok(new { year = period, month = effectiveMonth, allocated = ledger is not null,
+            totalDays = total, usedDays = used, pendingDays = ledger?.PendingThrough(effectiveMonth) ?? 0m,
+            remainingDays = Math.Max(0m, total - used),
+            availableDays = Math.Max(0m, ledger?.AvailableFrom(effectiveMonth) ?? 0m) });
     }
-    private sealed record BalanceRow(decimal TotalDays, decimal UsedDays, decimal PendingDays);
 }

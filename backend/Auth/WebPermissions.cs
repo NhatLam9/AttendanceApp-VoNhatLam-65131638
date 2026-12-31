@@ -18,6 +18,7 @@ internal static class WebPermissions
     public const string ExportAttendance = "attendance.export";
     public const string Leave = "leave.view";
     public const string ReviewLeave = "leave.review";
+    public const string ManageLeave = "leave.manage";
     public const string Explanations = "explanations.view";
     public const string ReviewExplanations = "explanations.review";
     public const string Audit = "audit.view";
@@ -37,6 +38,7 @@ internal static class WebPermissions
         new(ExportAttendance, "Lịch sử ghi nhận", "Xuất báo cáo", Requires: Attendance),
         new(Leave, "Đơn nghỉ phép", "Xem"),
         new(ReviewLeave, "Đơn nghỉ phép", "Duyệt, từ chối", Requires: Leave),
+        new(ManageLeave, "Đơn nghỉ phép", "Cấp quỹ và cho nghỉ trực tiếp", Requires: Leave),
         new(Explanations, "Đơn giải trình", "Xem"),
         new(ReviewExplanations, "Đơn giải trình", "Duyệt, từ chối", Requires: Explanations),
         new(Audit, "Nhật ký hệ thống", "Xem", Requires: AllDepartments),

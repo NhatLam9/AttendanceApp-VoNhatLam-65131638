@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Alert, Avatar, Button, Card, ConfigProvider, Descriptions, Form, Input, Tag, Typography } from 'antd'
 import AuditLogsPage from './AuditLogsPage'
 import AdminNavigation from './AdminNavigation'
+import LeaveManagement from './LeaveManagement'
 import { loadDashboardPending } from './dashboardPending'
 import type { PendingDashboard } from './dashboardPending'
 import { LockOutlined, LogoutOutlined, ScheduleOutlined, UserOutlined } from '@ant-design/icons'
@@ -312,6 +313,8 @@ export default function App() {
         {session && section !== 'account' ? (
           <section className="employees-content" aria-labelledby="screen-title">
             {error && <Alert className="portal-alert" type="error" title={error} showIcon role="alert" />}
+            {section === 'leave-requests' && permissions.includes('leave.manage') &&
+              <LeaveManagement token={session.tokens.accessToken} />}
             <Suspense fallback={<p role="status">Đang tải trang…</p>}>
               {section === 'dashboard'
                 ? <AdminDashboard accessToken={session.tokens.accessToken} permissions={permissions}

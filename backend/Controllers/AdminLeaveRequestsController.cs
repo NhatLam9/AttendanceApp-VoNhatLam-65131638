@@ -137,6 +137,10 @@ public sealed class AdminLeaveRequestsController(AttendanceDbContext db) : Contr
 
                 if (request.DeductLeave)
                 {
+                    var ledger = await LeaveQuotaLedger.LoadAsync(db, employeeId, request.FromDate.Year, ct);
+                    if (ledger is null || ledger.AvailableFrom(request.FromDate.Month) < 0)
+                        return ReviewConflict("Quỹ phép có thể đăng ký từ tháng bắt đầu nghỉ không đủ.");
+
                     var updatedBalance = await db.Database.ExecuteSqlAsync($"""
                         UPDATE dbo.leave_balances
                         SET used_days = used_days + {request.LeaveDays},

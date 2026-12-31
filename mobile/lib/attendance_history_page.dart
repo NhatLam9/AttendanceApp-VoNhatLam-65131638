@@ -97,7 +97,7 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
       // The session rotates refresh tokens, so finish the first request before
       // making the second authenticated request.
       try {
-        final balance = await widget.session.leaveBalance(month.year);
+        final balance = await widget.session.leaveBalance(month.year, month: month.month);
         if (mounted) setState(() => _balance = balance);
       } on ApiFailure catch (error) {
         if (!mounted || _sessionExpired(error)) return;

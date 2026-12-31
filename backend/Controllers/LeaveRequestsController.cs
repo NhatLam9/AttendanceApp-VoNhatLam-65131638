@@ -124,54 +124,26 @@ public sealed class LeaveRequestsController(AttendanceDbContext db) : Controller
             // Serialize overlapping submissions for an employee before checking dates and the leave balance.
             if (!await LockActiveEmployee(employeeId, ct)) return Forbid();
 
-            var type = await db.Database.SqlQuery<LeaveType>($"""
-                SELECT id AS Id, deduct_leave AS DeductLeave
-                FROM dbo.request_types WHERE type_code = N'LEAVE' AND deleted = 0
-                """).SingleOrDefaultAsync(ct);
+            var type = await LeaveScheduling.FindTypeAsync(db, ct);
             if (type is null)
                 return ConflictDetail("Loại đơn xin nghỉ phép LEAVE chưa được cấu hình hoặc đã ngừng sử dụng.");
 
-            var hasOverlap = await db.Database.SqlQuery<long>($"""
-                SELECT id AS [Value]
-                FROM dbo.requests
-                WHERE employee_id = {employeeId} AND request_type_id = {type.Id} AND deleted = 0
-                  AND status IN ('Pending', 'Approved') AND from_date <= {to} AND to_date >= {from}
-                """).AnyAsync(ct);
+            var hasOverlap = await LeaveScheduling.HasOverlapAsync(db, employeeId, type.Id, from, to, ct);
             if (hasOverlap)
                 return ConflictDetail("Khoảng ngày đã có đơn nghỉ phép đang chờ duyệt hoặc đã duyệt.");
 
-            var leaveDays = await db.Database.SqlQuery<int>($"""
-                SELECT COUNT(DISTINCT a.work_date) AS [Value]
-                FROM dbo.shift_assignments AS a
-                JOIN dbo.shifts AS s ON s.id = a.shift_id AND s.deleted = 0
-                JOIN dbo.work_locations AS l ON l.id = a.work_location_id AND l.deleted = 0
-                WHERE a.employee_id = {employeeId} AND a.deleted = 0
-                  AND a.work_date BETWEEN {from} AND {to}
-                """).SingleAsync(ct);
+            var leaveDays = await LeaveScheduling.CountDaysAsync(db, employeeId, from, to, ct);
             if (leaveDays == 0)
                 return Problem(statusCode: StatusCodes.Status400BadRequest,
                     detail: "Khoảng ngày xin nghỉ chưa có ca làm việc được phân.");
 
             if (type.DeductLeave)
             {
-                var balance = await db.Database.SqlQuery<LeaveBalance>($"""
-                    SELECT total_days AS TotalDays, used_days AS UsedDays
-                    FROM dbo.leave_balances
-                    WHERE employee_id = {employeeId} AND balance_year = {from.Year} AND deleted = 0
-                    """).SingleOrDefaultAsync(ct);
-                if (balance is null)
+                var available = (await LeaveQuotaLedger.LoadAsync(db, employeeId, from.Year, ct))?.AvailableFrom(from.Month);
+                if (available is null)
                     return ConflictDetail("Bạn chưa được cấp quỹ phép cho năm đã chọn.");
-
-                var yearStart = new DateOnly(from.Year, 1, 1);
-                var yearEnd = new DateOnly(from.Year, 12, 31);
-                var pendingDays = await db.Database.SqlQuery<decimal>($"""
-                    SELECT COALESCE(SUM(leave_days), 0) AS [Value]
-                    FROM dbo.requests
-                    WHERE employee_id = {employeeId} AND request_type_id = {type.Id} AND deleted = 0
-                      AND status = 'Pending' AND from_date BETWEEN {yearStart} AND {yearEnd}
-                    """).SingleAsync(ct);
-                if (leaveDays > balance.TotalDays - balance.UsedDays - pendingDays)
-                    return ConflictDetail("Quỹ phép còn khả dụng không đủ sau khi tính các đơn đang chờ duyệt.");
+                if (leaveDays > available.Value)
+                    return ConflictDetail("Quỹ phép có thể đăng ký từ tháng bắt đầu nghỉ không đủ.");
             }
 
             var (requestCode, createdUtc) = await RequestDisplayCodes.CreateAsync(db, "NP", ct);
@@ -198,6 +170,30 @@ public sealed class LeaveRequestsController(AttendanceDbContext db) : Controller
         }
     }
 
+
+    [HttpGet("preview")]
+    public async Task<ActionResult<LeaveRequestPreview>> Preview([FromQuery] LeaveDateRange input, CancellationToken ct)
+    {
+        if (!long.TryParse(User.FindFirst("sub")?.Value, out var employeeId) || employeeId <= 0)
+            return Forbid();
+
+        var from = input.FromDate!.Value;
+        var to = input.ToDate!.Value;
+        var type = await LeaveScheduling.FindTypeAsync(db, ct);
+        if (type is null)
+            return ConflictDetail("Loại đơn xin nghỉ phép LEAVE chưa được cấu hình hoặc đã ngừng sử dụng.");
+
+        var days = await LeaveScheduling.CountDaysAsync(db, employeeId, from, to, ct);
+        var available = type.DeductLeave ? (await LeaveQuotaLedger.LoadAsync(db, employeeId, from.Year, ct))?.AvailableFrom(from.Month) : null;
+        var message = days == 0 ? "Khoảng ngày xin nghỉ chưa có ca làm việc được phân."
+            : !type.DeductLeave ? null
+            : available is null ? "Bạn chưa được cấp quỹ phép cho năm đã chọn."
+            : days > available.Value ? "Số ngày xin nghỉ vượt quỹ phép có thể đăng ký."
+            : null;
+
+        return new LeaveRequestPreview(days, available is decimal value ? Math.Max(0m, value) : null, message);
+    }
+
     private Task<bool> LockActiveEmployee(long employeeId, CancellationToken ct) =>
         db.Database.SqlQuery<long>($"""
             SELECT e.id AS [Value]
@@ -212,16 +208,12 @@ public sealed class LeaveRequestsController(AttendanceDbContext db) : Controller
     private ObjectResult ConflictDetail(string detail) =>
         Problem(statusCode: StatusCodes.Status409Conflict, detail: detail);
 
-    private sealed record LeaveType(long Id, bool DeductLeave);
-    private sealed record LeaveBalance(decimal TotalDays, decimal UsedDays);
 }
 
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed class CreateLeaveRequest : IValidatableObject
+public class LeaveDateRange : IValidatableObject
 {
     [Required] public DateOnly? FromDate { get; init; }
     [Required] public DateOnly? ToDate { get; init; }
-    [Required, StringLength(500)] public string Reason { get; init; } = "";
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
@@ -232,6 +224,14 @@ public sealed class CreateLeaveRequest : IValidatableObject
             yield return new ValidationResult("Hãy tách đơn nghỉ phép nếu khoảng ngày qua hai năm.", [nameof(ToDate)]);
     }
 }
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class CreateLeaveRequest : LeaveDateRange
+{
+    [Required, StringLength(500)] public string Reason { get; init; } = "";
+}
+
+public sealed record LeaveRequestPreview(int ScheduledDays, decimal? AvailableDays, string? Warning);
 
 public sealed record LeaveRequestCreated(long Id, string RequestCode, DateOnly FromDate, DateOnly ToDate,
     int LeaveDays, string Status);

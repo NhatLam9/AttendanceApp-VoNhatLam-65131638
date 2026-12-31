@@ -14,6 +14,12 @@ class ApiFailure implements Exception {
 
 typedef Tokens = ({String access, String refresh});
 
+typedef LeaveRequestPreview = ({
+  int scheduledDays,
+  num? availableDays,
+  String? warning,
+});
+
 class EmployeeProfile {
   EmployeeProfile.fromJson(Map<String, dynamic> json)
     : username = json['username'] as String,
@@ -578,12 +584,12 @@ class AttendanceApi {
     (json) => (json as Map<String, dynamic>)['id'] as int,
   );
 
-  Future<LeaveBalance> leaveBalance(String access, int year) async => _decode(
+  Future<LeaveBalance> leaveBalance(String access, int year, {int? month}) async => _decode(
     await _request(
       'GET',
       '/api/me/leave-balance',
       access: access,
-      query: {'year': '$year'},
+      query: {'year': '$year', if (month != null) 'month': '$month'},
     ),
     (json) {
       final row = json as Map<String, dynamic>;
@@ -719,6 +725,20 @@ class AttendanceApi {
         .toList(),
   );
 
+  Future<LeaveRequestPreview> previewLeave(String access, String from, String to) async =>
+      _decode(
+        await _request('GET', '$_leavePath/preview', access: access,
+          query: {'fromDate': from, 'toDate': to}),
+        (json) {
+          final row = json as Map<String, dynamic>;
+          return (
+            scheduledDays: row['scheduledDays'] as int,
+            availableDays: row['availableDays'] as num?,
+            warning: row['warning'] as String?,
+          );
+        },
+      );
+
   Future<LeaveRequest> submitLeave(
     String access,
     String from,
@@ -821,8 +841,8 @@ class AttendanceSession {
   Future<int> explanationReviewNotice() =>
       _authorized(api.explanationReviewNotice);
 
-  Future<LeaveBalance> leaveBalance(int year) =>
-      _authorized((access) => api.leaveBalance(access, year));
+  Future<LeaveBalance> leaveBalance(int year, {int? month}) =>
+      _authorized((access) => api.leaveBalance(access, year, month: month));
 
   Future<ExplanationPageData> explanations(
     int page, {
@@ -885,6 +905,9 @@ class AttendanceSession {
 
   Future<LeaveRequest> submitLeave(String from, String to, String reason) =>
       _authorized((access) => api.submitLeave(access, from, to, reason));
+
+  Future<LeaveRequestPreview> previewLeave(String from, String to) =>
+      _authorized((access) => api.previewLeave(access, from, to));
 
   Future<void> registerPushDevice(String installationId, String platform) =>
       _authorized(

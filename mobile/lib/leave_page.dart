@@ -36,15 +36,36 @@ class _LeavePageState extends State<LeavePage> {
   }
   LeaveBalance? _balance;
   String? _balanceError;
+  LeaveRequestPreview? _preview;
+  String? _previewError;
+  bool get _rangeConfirmed =>
+      _preview?.warning == null && (_preview?.scheduledDays ?? 0) > 0;
   int _balanceGeneration = 0;
   int get _balanceYear => _from?.year ?? DateTime.now().toUtc().add(const Duration(hours: 7)).year;
 
   Future<void> _loadBalance() async {
     final generation = ++_balanceGeneration;
     final year = _balanceYear;
-    if (mounted) setState(() { _balance = null; _balanceError = null; });
+    final from = _from;
+    final to = _to;
+    setState(() {
+      _balance = null;
+      _balanceError = null;
+      _preview = null;
+      _previewError = null;
+    });
+    if (from != null && to != null) {
+      try {
+        final preview = await widget.session.previewLeave(_isoDate(from), _isoDate(to));
+        if (!mounted || generation != _balanceGeneration) return;
+        setState(() => _preview = preview);
+      } on ApiFailure catch (error) {
+        if (!mounted || generation != _balanceGeneration || _sessionExpired(error)) return;
+        setState(() => _previewError = error.message);
+      }
+    }
     try {
-      final value = await widget.session.leaveBalance(year);
+      final value = await widget.session.leaveBalance(year, month: from?.month);
       if (mounted && generation == _balanceGeneration) setState(() => _balance = value);
     } on ApiFailure catch (error) {
       if (mounted && generation == _balanceGeneration && !_sessionExpired(error)) {
@@ -59,7 +80,7 @@ class _LeavePageState extends State<LeavePage> {
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Quỹ phép năm $_balanceYear', style: Theme.of(context).textTheme.titleMedium),
+          Text('Quỹ phép đến tháng ${_from?.month ?? DateTime.now().toUtc().add(const Duration(hours: 7)).month}/$_balanceYear', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           if (_balanceError != null) ...[
             Text(_balanceError!),
@@ -164,7 +185,7 @@ class _LeavePageState extends State<LeavePage> {
   }
 
   Future<void> _submit() async {
-    if (_busy || !_form.currentState!.validate()) return;
+    if (_busy || !_rangeConfirmed || !_form.currentState!.validate()) return;
     final from = _from;
     final to = _to;
     if (from == null || to == null) {
@@ -190,6 +211,7 @@ class _LeavePageState extends State<LeavePage> {
         }
         _from = null;
         _to = null;
+        _preview = null;
         _reason.clear();
       });
       ScaffoldMessenger.of(context)
@@ -263,6 +285,36 @@ class _LeavePageState extends State<LeavePage> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Widget _rangeStatus(BuildContext context) {
+    final preview = _preview;
+    final error = _previewError;
+    final warning = preview?.warning ?? error;
+    final theme = Theme.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (preview == null && error == null)
+            const Text('Đang kiểm tra số ngày đã phân ca…'),
+          if (preview != null)
+            Text(
+              'Số ngày đã phân ca: ${preview.scheduledDays} ngày'
+              '${preview.availableDays == null ? '' : ' · Có thể đăng ký: ${preview.availableDays} ngày'}',
+              style: theme.textTheme.bodySmall,
+            ),
+          if (warning != null)
+            Text(warning, style: TextStyle(color: theme.colorScheme.error)),
+          if (error != null)
+            TextButton(
+              onPressed: _busy ? null : _loadBalance,
+              child: const Text('Kiểm tra lại khoảng nghỉ'),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -317,6 +369,7 @@ class _LeavePageState extends State<LeavePage> {
                             : 'Đến ngày ${_dateLabel(_isoDate(_to!))}',
                       ),
                     ),
+                    if (_from != null && _to != null) _rangeStatus(context),
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: _reason,
@@ -340,7 +393,7 @@ class _LeavePageState extends State<LeavePage> {
                         style: TextStyle(color: theme.colorScheme.error),
                       ),
                     FilledButton(
-                      onPressed: busy ? null : _submit,
+                      onPressed: busy || !_rangeConfirmed ? null : _submit,
                       child: Text(_submitting ? 'Đang gửi…' : 'Gửi đơn'),
                     ),
                   ],
