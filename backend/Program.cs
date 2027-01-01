@@ -159,17 +159,17 @@ if (app.Environment.IsDevelopment())
     });
 
     app.MapGet("/dev/roles", async (AttendanceDbContext db, CancellationToken ct) => {
-    var roles = await db.Database.SqlQueryRaw<RoleSummary>(
-        """
-        SELECT id AS Id, role_code AS Code, role_name AS Name
-        FROM dbo.roles
-        WHERE deleted = 0
-        ORDER BY id
-        """)
-        .ToListAsync(ct);
+        var roles = await db.Database.SqlQueryRaw<RoleSummary>(
+            """
+            SELECT id AS Id, role_code AS Code, role_name AS Name
+            FROM dbo.roles
+            WHERE deleted = 0
+            ORDER BY id
+            """)
+            .ToListAsync(ct);
 
-    return Results.Ok(roles);
-    });
+        return Results.Ok(roles);
+    }).RequireAuthorization(policy => policy.RequireRole("ADMIN"));
 }
 
 app.UseHttpsRedirection();
