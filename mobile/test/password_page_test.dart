@@ -19,7 +19,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     var requested = false;
     var reset = false;
-    final code = List.filled(64, 'A').join();
+    final code = '012345';
     final client = MockClient((request) async {
       final body = jsonDecode(request.body);
       if (request.url.path == '/api/auth/password/forgot') {

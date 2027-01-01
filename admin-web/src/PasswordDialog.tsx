@@ -71,7 +71,7 @@ export default function PasswordDialog({ accessToken, onClose, onChanged }: {
       </Form.Item>}
       {step === 'reset' && <Form.Item name="code" label="Mã đặt lại" rules={[
         { required: true, message: 'Nhập mã từ email.' },
-        { pattern: /^[a-f0-9]{64}$/i, transform: (value: string) => value.trim(), message: 'Mã đặt lại gồm 64 ký tự.' },
+        { pattern: /^[0-9]{6}$/, transform: (value: string) => value.trim(), message: 'Mã đặt lại gồm 6 chữ số.' },
       ]}>
         <Input autoComplete="one-time-code" />
       </Form.Item>}

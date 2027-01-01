@@ -20,6 +20,8 @@ public sealed class PasswordsController(
 {
     public const string RateLimitPolicy = "account-password";
     private static readonly PasswordHasher<string> Hasher = new();
+    private const int MaxCodeAttempts = 5;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> FailedCodes = new();
 
     [HttpPost("change")]
     [Authorize]
@@ -66,7 +68,22 @@ public sealed class PasswordsController(
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
             var employee = await FindActive(null, input.Username.Trim(), ct);
             if (employee?.ActiveResetHash is not string hash || !PasswordRecoveryToken.Verify(input.Code, hash))
+            {
+                // Sai 5 lần thì hủy mã; phải chờ 15 phút mới xin được mã mới.
+                if (employee?.ActiveResetHash is string active &&
+                    FailedCodes.AddOrUpdate(active, 1, (_, count) => count + 1) >= MaxCodeAttempts)
+                {
+                    await db.Database.ExecuteSqlAsync($"""
+                        UPDATE dbo.employees
+                        SET password_reset_hash = NULL,
+                            password_reset_expires_date = DATEADD(minute, 29, SYSUTCDATETIME()),
+                            updated_date = SYSUTCDATETIME(), updated_user = 0
+                        WHERE id = {employee.Id}
+                        """, ct);
+                    await transaction.CommitAsync(ct);
+                }
                 return Problem(statusCode: 400, detail: "Mã đặt lại không hợp lệ hoặc đã hết hạn.");
+            }
 
             if (VerifyPassword(employee, input.NewPassword))
                 return Problem(statusCode: 400, detail: "Mật khẩu mới phải khác mật khẩu hiện tại.");
@@ -152,6 +169,6 @@ public sealed record ForgotPasswordInput(
 public sealed class ResetPasswordInput : NewPasswordInput
 {
     [Required, StringLength(50)] public string Username { get; init; } = "";
-    [Required, RegularExpression("^[A-Fa-f0-9]{64}$", ErrorMessage = "Mã đặt lại gồm 64 ký tự.")]
+    [Required, RegularExpression("^[0-9]{6}$", ErrorMessage = "Mã đặt lại gồm 6 chữ số.")]
     public string Code { get; init; } = "";
 }

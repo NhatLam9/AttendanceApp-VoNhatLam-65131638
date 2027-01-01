@@ -116,6 +116,18 @@ internal sealed class PasswordEmailWorker(
                 """, ct);
             throw;
         }
+
+        var adminAddress = email.AdminAddress;
+        if (PasswordEmailSender.ValidAddress(adminAddress))
+        {
+            await TrySendNotice(
+                adminAddress,
+                "Yêu cầu đặt lại mật khẩu tài khoản Chấm công",
+                $"Tài khoản {job.Username} đã gửi yêu cầu đặt lại mật khẩu. " +
+                "Mã đặt lại đã được gửi đến email đăng ký của tài khoản. " +
+                "Mật khẩu sẽ chỉ thay đổi khi người dùng hoàn tất đặt lại.",
+                ct);
+        }
     }
 
     private async Task SendNotice(ChangedPasswordEmailJob job, CancellationToken ct)
@@ -125,16 +137,21 @@ internal sealed class PasswordEmailWorker(
             .Distinct(StringComparer.OrdinalIgnoreCase);
         foreach (var address in recipients)
         {
-            try
-            {
-                await email.SendAsync(address!, "Thông báo mật khẩu tài khoản Chấm công đã thay đổi",
-                    $"Mật khẩu của tài khoản {job.Username} đã được thay đổi. Các phiên đăng nhập cũ đã bị thu hồi. " +
-                    "Nếu thay đổi này ngoài dự kiến, hãy liên hệ quản trị hệ thống.", ct);
-            }
-            catch (Exception error) when (!ct.IsCancellationRequested)
-            {
-                logger.LogWarning("Password change notice delivery failed ({ErrorType}).", error.GetType().Name);
-            }
+            await TrySendNotice(address!, "Thông báo mật khẩu tài khoản Chấm công đã thay đổi",
+                $"Mật khẩu của tài khoản {job.Username} đã được thay đổi. Các phiên đăng nhập cũ đã bị thu hồi. " +
+                "Nếu thay đổi này ngoài dự kiến, hãy liên hệ quản trị hệ thống.", ct);
+        }
+    }
+
+    private async Task TrySendNotice(string address, string subject, string message, CancellationToken ct)
+    {
+        try
+        {
+            await email.SendAsync(address, subject, message, ct);
+        }
+        catch (Exception error) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning("Password notice delivery failed ({ErrorType}).", error.GetType().Name);
         }
     }
 }

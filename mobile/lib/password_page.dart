@@ -232,11 +232,11 @@ class _PasswordPageState extends State<PasswordPage> {
                               'Mã đặt lại',
                               _code,
                               (value) =>
-                                  RegExp(r'^[a-fA-F0-9]{64}$')
+                                  RegExp(r'^[0-9]{6}$')
                                       .hasMatch(value.trim())
                                   ? null
-                                  : 'Nhập mã gồm 64 ký tự từ email.',
-                              maxLength: 80,
+                                  : 'Nhập mã gồm 6 chữ số từ email.',
+                              maxLength: 6,
                               autofill: AutofillHints.oneTimeCode,
                               icon: Icons.pin_outlined,
                             ),

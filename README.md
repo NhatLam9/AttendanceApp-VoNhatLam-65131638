@@ -48,7 +48,9 @@ dotnet user-secrets set "PasswordEmail:Password" "<mật khẩu ứng dụng SMT
 
 Mặc định địa chỉ gửi là địa chỉ SMTP. Có thể cấu hình `PasswordEmail:From` nếu nhà cung cấp cho phép dùng địa chỉ khác. Mặc định email quản trị nhận thông báo là `vonhatlam1805@gmail.com`. Đặt `PasswordEmail:AdminAddress` để thay thế. Cho SMTP dùng TLS ngầm, đặt `PasswordEmail:ImplicitTls=true` và chọn cổng tương ứng.
 
-Mã đặt lại chỉ được gửi đến email người dùng. Sau khi người dùng đổi hoặc đặt lại thành công, backend thu hồi các phiên cũ rồi xếp email thông báo riêng cho người dùng và quản trị. Hàng đợi gửi chạy trong tiến trình backend. Cần SMTP được cấu hình để gửi mail và chức năng quên mật khẩu hoạt động.
+Khi thông tin yêu cầu quên mật khẩu khớp với tài khoản đang hoạt động, backend gửi mã đặt lại đến email đã đăng ký. Sau khi SMTP chấp nhận email chứa mã, backend gửi thông báo riêng cho quản trị gồm tên đăng nhập và trạng thái yêu cầu. Mã đặt lại chỉ có trong email người dùng.
+
+Sau khi người dùng đổi hoặc đặt lại thành công, backend thu hồi các phiên cũ rồi xếp email thông báo riêng cho người dùng và quản trị. Hàng đợi gửi chạy trong tiến trình backend. Cần SMTP được cấu hình để gửi mail và chức năng quên mật khẩu hoạt động.
 
 ## Web quản trị
 

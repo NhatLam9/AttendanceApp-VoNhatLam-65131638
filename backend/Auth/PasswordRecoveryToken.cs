@@ -5,7 +5,7 @@ namespace AttendanceApp.Auth;
 
 internal static class PasswordRecoveryToken
 {
-    public static string Create() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+    public static string Create() => RandomNumberGenerator.GetInt32(1_000_000).ToString("D6");
 
     public static string Hash(string token) =>
         Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(token.ToUpperInvariant())));
