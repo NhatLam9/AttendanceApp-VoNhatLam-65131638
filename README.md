@@ -35,7 +35,7 @@ Dùng `database/backup-sql-express.ps1` để tạo bản sao lưu SQL Server Ex
 
 Trên Web Admin, mục **Tài khoản** hiển thị họ tên, mã nhân viên, phòng ban và chức vụ của người đang đăng nhập.
 
-Chạy `database/11_password_recovery.sql` trước khi khởi động backend phiên bản này. Trên Flutter và Web Admin, mở hồ sơ để đổi mật khẩu hoặc chọn **Quên mật khẩu** ở màn hình đăng nhập. Người dùng nhập tên đăng nhập và email đã đăng ký để xin mã. Mã có hiệu lực 15 phút và chỉ dùng một lần.
+Chạy `database/11_password_recovery.sql` trước khi khởi động backend phiên bản này. Trên Flutter và Web Admin, mở hồ sơ để đổi mật khẩu hoặc chọn **Quên mật khẩu** ở màn hình đăng nhập. Người dùng có thể đăng nhập bằng tên đăng nhập hoặc email đăng ký. Khi quên mật khẩu, chỉ cần nhập email đã đăng ký. Nếu nhiều tài khoản dùng chung email, dùng tên đăng nhập và nhờ quản trị cập nhật email riêng trước khi xin mã. Mã gồm 6 chữ số, có hiệu lực 15 phút và chỉ dùng một lần.
 
 Cấu hình SMTP trong user-secrets của backend hoặc biến môi trường. Ví dụ dùng Gmail với cổng STARTTLS 587:
 

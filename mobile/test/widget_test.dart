@@ -380,7 +380,7 @@ void main() {
         switch (request.url.path) {
           case '/api/auth/login':
             expect(jsonDecode(request.body), {
-              'username': 'nv01',
+              'username': 'nv01@example.test',
               'password': 'demo-password',
             });
             return http.Response(
@@ -427,7 +427,10 @@ void main() {
       expect(find.text('Đăng nhập nhân viên'), findsOneWidget);
       expect(find.byKey(const ValueKey('home-clock')), findsNothing);
 
-      await tester.enterText(find.byType(TextFormField).at(0), 'nv01');
+      await tester.enterText(
+        find.byType(TextFormField).at(0),
+        'nv01@example.test',
+      );
       await tester.enterText(find.byType(TextFormField).at(1), 'demo-password');
       await tester.ensureVisible(find.text('Đăng nhập'));
       await tester.tap(find.text('Đăng nhập'));

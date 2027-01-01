@@ -393,7 +393,7 @@ class AttendanceApi {
     final message = switch (response.statusCode) {
       401 =>
         path == '/api/auth/login'
-            ? 'Tên đăng nhập hoặc mật khẩu không đúng.'
+            ? 'Thông tin đăng nhập hoặc mật khẩu không đúng.'
             : 'Phiên đăng nhập đã hết hạn.',
       403 => 'Tài khoản không có quyền sử dụng chức năng này.',
       423 => 'Tài khoản đang bị khóa. Vui lòng liên hệ quản trị viên.',
@@ -432,13 +432,13 @@ class AttendanceApi {
     await _request('POST', '/api/auth/refresh', body: {'refreshToken': token}),
   );
 
-  Future<void> requestPasswordReset(String username, String email) async {
-    await _request('POST', '/api/auth/password/forgot', body: {'username': username, 'email': email});
+  Future<void> requestPasswordReset(String email) async {
+    await _request('POST', '/api/auth/password/forgot', body: {'email': email});
   }
 
-  Future<bool> resetPassword(String username, String code, String password, String confirmation) async =>
+  Future<bool> resetPassword(String email, String code, String password, String confirmation) async =>
       _decode(await _request('POST', '/api/auth/password/reset', body: {
-        'username': username, 'code': code, 'newPassword': password, 'confirmPassword': confirmation,
+        'email': email, 'code': code, 'newPassword': password, 'confirmPassword': confirmation,
       }), (json) => json['emailQueued'] == true);
 
   Future<bool> changePassword(String access, String current, String password, String confirmation) async =>
@@ -914,11 +914,10 @@ class AttendanceSession {
         (access) => api.registerPushDevice(access, installationId, platform),
       );
 
-  Future<void> requestPasswordReset(String username, String email) =>
-      api.requestPasswordReset(username, email);
+  Future<void> requestPasswordReset(String email) => api.requestPasswordReset(email);
 
-  Future<bool> resetPassword(String username, String code, String password, String confirmation) =>
-      api.resetPassword(username, code, password, confirmation);
+  Future<bool> resetPassword(String email, String code, String password, String confirmation) =>
+      api.resetPassword(email, code, password, confirmation);
 
   Future<bool> changePassword(String current, String password, String confirmation) async {
     final queued = await _authorized((access) => api.changePassword(access, current, password, confirmation));

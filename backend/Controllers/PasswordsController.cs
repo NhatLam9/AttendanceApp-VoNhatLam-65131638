@@ -20,6 +20,7 @@ public sealed class PasswordsController(
 {
     public const string RateLimitPolicy = "account-password";
     private static readonly PasswordHasher<string> Hasher = new();
+
     private const int MaxCodeAttempts = 5;
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> FailedCodes = new();
 
@@ -33,7 +34,7 @@ public sealed class PasswordsController(
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-            var employee = await FindActive(employeeId, null, ct);
+            var employee = await FindActive(employeeId, null, null, ct);
             if (employee is null) return Unauthorized();
             if (!VerifyPassword(employee, input.CurrentPassword))
                 return Problem(statusCode: 400, detail: "Mật khẩu hiện tại không đúng.");
@@ -54,7 +55,7 @@ public sealed class PasswordsController(
     [AllowAnonymous]
     public IActionResult Forgot(ForgotPasswordInput input)
     {
-        if (!email.Configured || !queue.TryQueue(new RecoveryEmailJob(input.Username.Trim(), input.Email.Trim())))
+        if (!email.Configured || !queue.TryQueue(new RecoveryEmailJob(input.Email.Trim(), input.Username?.Trim())))
             return Problem(statusCode: 503, detail: "Tạm thời không thể gửi email đặt lại mật khẩu.");
         return Accepted();
     }
@@ -66,7 +67,7 @@ public sealed class PasswordsController(
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-            var employee = await FindActive(null, input.Username.Trim(), ct);
+            var employee = await FindActive(null, input.Username?.Trim(), input.Email?.Trim(), ct);
             if (employee?.ActiveResetHash is not string hash || !PasswordRecoveryToken.Verify(input.Code, hash))
             {
                 // Sai 5 lần thì hủy mã; phải chờ 15 phút mới xin được mã mới.
@@ -98,14 +99,23 @@ public sealed class PasswordsController(
         }
     }
 
-    private Task<PasswordAccount?> FindActive(long? employeeId, string? username, CancellationToken ct) =>
+    private Task<PasswordAccount?> FindActive(long? employeeId, string? username, string? registeredEmail,
+        CancellationToken ct) =>
         db.Database.SqlQuery<PasswordAccount>($"""
             SELECT e.id AS Id, e.username AS Username, e.email AS Email, e.password_hash AS PasswordHash,
                    CASE WHEN e.password_reset_expires_date > SYSUTCDATETIME() THEN e.password_reset_hash END AS ActiveResetHash
             FROM dbo.employees AS e WITH (UPDLOCK)
             JOIN dbo.roles AS r ON r.id = e.role_id AND r.deleted = 0
             WHERE e.deleted = 0 AND e.is_locked = 0
-              AND (({employeeId} IS NOT NULL AND e.id = {employeeId}) OR ({username} IS NOT NULL AND e.username = {username}))
+              AND (e.id = {employeeId}
+                OR ({registeredEmail} IS NULL AND e.username = {username})
+                OR (e.email COLLATE Latin1_General_100_CI_AS = {registeredEmail}
+                    AND ({username} IS NULL OR e.username = {username})
+                    AND NOT EXISTS (
+                        SELECT 1 FROM dbo.employees AS duplicate
+                        WHERE duplicate.deleted = 0 AND duplicate.id <> e.id
+                          AND duplicate.email COLLATE Latin1_General_100_CI_AS = {registeredEmail}
+                    )))
             """).SingleOrDefaultAsync(ct);
 
     private async Task SavePassword(PasswordAccount employee, string password, string action, CancellationToken ct)
@@ -162,13 +172,22 @@ public sealed class ChangePasswordInput : NewPasswordInput
     public string CurrentPassword { get; init; } = "";
 }
 
-public sealed record ForgotPasswordInput(
-    [Required, StringLength(50)] string Username,
-    [Required, EmailAddress, StringLength(150)] string Email);
-
-public sealed class ResetPasswordInput : NewPasswordInput
+public sealed class ForgotPasswordInput
 {
-    [Required, StringLength(50)] public string Username { get; init; } = "";
+    [Required, EmailAddress, StringLength(150)] public string Email { get; init; } = "";
+    [StringLength(50)] public string? Username { get; init; }
+}
+
+public sealed class ResetPasswordInput : NewPasswordInput, IValidatableObject
+{
+    [EmailAddress, StringLength(150)] public string? Email { get; init; }
+    [StringLength(50)] public string? Username { get; init; }
     [Required, RegularExpression("^[0-9]{6}$", ErrorMessage = "Mã đặt lại gồm 6 chữ số.")]
     public string Code { get; init; } = "";
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (string.IsNullOrWhiteSpace(Email) && string.IsNullOrWhiteSpace(Username))
+            yield return new ValidationResult("Nhập email đăng ký.", [nameof(Email)]);
+    }
 }

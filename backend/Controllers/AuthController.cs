@@ -30,24 +30,31 @@ public sealed class AuthController(
     [AllowAnonymous]
     public async Task<IActionResult> Login(LoginRequest request, CancellationToken ct)
     {
-        var username = request.Username?.Trim();
-        if (username is not { Length: > 0 and <= 50 } ||
+        var identifier = request.Username?.Trim();
+        var lookupEmail = identifier?.Contains('@') == true;
+        if (identifier is not { Length: > 0 and <= 150 } ||
+            (!lookupEmail && identifier.Length > 50) ||
             request.Password is not { Length: > 0 and <= 128 } password)
         {
             return BadRequest();
         }
 
-        var employee = await db.Database.SqlQuery<LoginEmployee>($"""
-            SELECT e.id AS Id, e.username AS Username,
+        var matches = await db.Database.SqlQuery<LoginEmployee>($"""
+            SELECT TOP (2) e.id AS Id, e.username AS Username,
                    e.password_hash AS PasswordHash, r.role_code AS RoleCode,
-                   e.is_locked AS IsLocked
+                   e.is_locked AS IsLocked,
+                   CAST(CASE WHEN e.username = {identifier} THEN 1 ELSE 0 END AS bit) AS UsernameMatched
             FROM dbo.employees AS e
-            JOIN dbo.roles AS r ON r.id = e.role_id AND r.deleted = 0
-            WHERE e.username = {username}
-              AND e.deleted = 0
-            """).SingleOrDefaultAsync(ct);
+            LEFT JOIN dbo.roles AS r ON r.id = e.role_id AND r.deleted = 0
+            WHERE e.deleted = 0 AND (e.username = {identifier}
+                OR ({lookupEmail} = 1 AND e.email COLLATE Latin1_General_100_CI_AS = {identifier}))
+            ORDER BY UsernameMatched DESC, e.id
+            """).ToListAsync(ct);
 
-        var attemptKey = employee is null ? $"unknown:{username.ToUpperInvariant()}"
+        var firstMatch = matches.FirstOrDefault();
+        var employee = firstMatch is { RoleCode: not null } &&
+            (firstMatch.UsernameMatched || matches.Count == 1) ? firstMatch : null;
+        var attemptKey = employee is null ? $"unknown:{identifier.ToUpperInvariant()}"
             : $"employee:{employee.Id.ToString(CultureInfo.InvariantCulture)}";
         if (loginAttempts.RetryAfter(attemptKey) is { } remaining)
             return TemporarilyLocked(remaining);
@@ -56,7 +63,7 @@ public sealed class AuthController(
         if (loginAttempts.RecordResult(attemptKey, verified) is { } retryAfter)
             return TemporarilyLocked(retryAfter);
 
-        if (!verified || employee is null)
+        if (!verified || employee?.RoleCode is not string roleCode)
             return Unauthorized();
 
         if (employee.IsLocked)
@@ -76,7 +83,9 @@ public sealed class AuthController(
             FROM dbo.employees AS e WITH (HOLDLOCK)
             JOIN dbo.roles AS r WITH (HOLDLOCK) ON r.id = e.role_id
             WHERE e.id = {employee.Id} AND e.deleted = 0 AND e.is_locked = 0
-              AND r.deleted = 0 AND r.role_code = {employee.RoleCode}
+              AND r.deleted = 0 AND r.role_code = {roleCode}
+              AND (e.username = {identifier}
+                OR ({lookupEmail} = 1 AND e.email COLLATE Latin1_General_100_CI_AS = {identifier}))
               AND e.password_hash COLLATE Latin1_General_100_BIN2 = {employee.PasswordHash}
             """).ToListAsync(ct);
 
@@ -86,7 +95,7 @@ public sealed class AuthController(
         }
 
         return Ok(CreateTokenPair(
-            employee.Id, employee.Username, employee.RoleCode, refreshToken, sessionIds.Single()));
+            employee.Id, employee.Username, roleCode, refreshToken, sessionIds.Single()));
     }
 
     private static bool VerifyPassword(LoginEmployee employee, string password)
@@ -265,7 +274,7 @@ private AuthTokens CreateTokenPair(
 public sealed record LoginRequest(string? Username, string? Password);
 
 public sealed record LoginEmployee(
-    long Id, string Username, string PasswordHash, string RoleCode, bool IsLocked);
+    long Id, string Username, string PasswordHash, string? RoleCode, bool IsLocked, bool UsernameMatched);
 
 public sealed record RefreshRequest(string? RefreshToken);
 

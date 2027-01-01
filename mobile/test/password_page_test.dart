@@ -9,7 +9,7 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  testWidgets('requests a recovery code and returns to sign-in after reset', (
+  testWidgets('recovers with registered email and returns to sign-in after reset', (
     tester,
   ) async {
     FlutterSecureStorage.setMockInitialValues({});
@@ -23,13 +23,13 @@ void main() {
     final client = MockClient((request) async {
       final body = jsonDecode(request.body);
       if (request.url.path == '/api/auth/password/forgot') {
-        expect(body, {'username': 'nv01', 'email': 'nv01@example.test'});
+        expect(body, {'email': 'nv01@example.test'});
         requested = true;
         return http.Response('', 202);
       }
       expect(request.url.path, '/api/auth/password/reset');
       expect(body, {
-        'username': 'nv01',
+        'email': 'nv01@example.test',
         'code': code,
         'newPassword': 'NewPassword12!',
         'confirmPassword': 'NewPassword12!',
@@ -48,7 +48,12 @@ void main() {
     );
     await tester.tap(find.text('Quên mật khẩu'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('Tên đăng nhập')), 'nv01');
+    expect(find.byKey(const ValueKey('Tên đăng nhập')), findsNothing);
+    await tester.enterText(find.byKey(const ValueKey('Email đăng ký')), 'nv01@');
+    await tester.tap(find.text('Gửi mã'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nhập email đăng ký hợp lệ.'), findsOneWidget);
+    expect(requested, isFalse);
     await tester.enterText(
       find.byKey(const ValueKey('Email đăng ký')),
       'nv01@example.test',

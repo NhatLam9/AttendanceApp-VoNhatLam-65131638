@@ -63,10 +63,10 @@ export async function changePassword(accessToken: string, payload: PasswordValue
   return (await post('password/change', payload, accessToken)).json()
 }
 
-export async function requestPasswordReset(username: string, email: string) {
-  await post('password/forgot', { username, email })
+export async function requestPasswordReset(email: string) {
+  await post('password/forgot', { email })
 }
 
-export async function resetPassword(payload: PasswordValues & { username: string; code: string }): Promise<PasswordResult> {
+export async function resetPassword(payload: PasswordValues & { email: string; code: string }): Promise<PasswordResult> {
   return (await post('password/reset', payload)).json()
 }

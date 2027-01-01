@@ -5,7 +5,7 @@ import { changePassword, requestPasswordReset, resetPassword } from './auth'
 import type { PasswordValues } from './auth'
 
 type Step = 'change' | 'forgot' | 'reset'
-type Values = PasswordValues & { currentPassword: string; username: string; email: string; code: string }
+type Values = PasswordValues & { currentPassword: string; email: string; code: string }
 
 const titles = { change: 'Đổi mật khẩu', forgot: 'Quên mật khẩu', reset: 'Đặt lại mật khẩu' }
 
@@ -15,7 +15,7 @@ export default function PasswordDialog({ accessToken, onClose, onChanged }: {
   onChanged: (emailQueued: boolean) => void
 }) {
   const [step, setStep] = useState<Step>(accessToken ? 'change' : 'forgot')
-  const [username, setUsername] = useState('')
+  const [recoveryEmail, setRecoveryEmail] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -25,14 +25,15 @@ export default function PasswordDialog({ accessToken, onClose, onChanged }: {
     setError('')
     try {
       if (step === 'forgot') {
-        await requestPasswordReset(values.username.trim(), values.email.trim())
-        setUsername(values.username.trim())
+        const email = values.email.trim()
+        await requestPasswordReset(email)
+        setRecoveryEmail(email)
         setStep('reset')
       } else {
         const passwords = { newPassword: values.newPassword, confirmPassword: values.confirmPassword }
         const result = step === 'change'
           ? await changePassword(accessToken!, { ...passwords, currentPassword: values.currentPassword })
-          : await resetPassword({ ...passwords, username, code: values.code.trim() })
+          : await resetPassword({ ...passwords, email: recoveryEmail, code: values.code.trim() })
         onChanged(result.emailQueued)
       }
     } catch (failure) {
@@ -52,20 +53,14 @@ export default function PasswordDialog({ accessToken, onClose, onChanged }: {
   return <Modal open title={titles[step]} onCancel={onClose} closable={!busy}
     mask={{ closable: !busy }} keyboard={!busy} footer={null}>
     {step === 'reset' && <Alert showIcon type="info"
-      title="Nếu thông tin khớp với hồ sơ, mã sẽ được gửi đến email đã đăng ký." />}
+      title="Nếu email khớp với hồ sơ, bạn sẽ nhận được mã đặt lại." />}
     {error && <Alert type="error" showIcon title={error} role="alert" />}
     <Form<Values> key={step} layout="vertical" requiredMark={false}
       disabled={busy} onFinish={(values) => { void submit(values) }}>
-      {step === 'forgot' && <>
-        <Form.Item name="username" label="Tên đăng nhập"
-          rules={[{ required: true, whitespace: true, max: 50, message: 'Nhập tên đăng nhập hợp lệ.' }]}>
-          <Input autoComplete="username" />
-        </Form.Item>
-        <Form.Item name="email" label="Email đăng ký"
-          rules={[{ required: true, type: 'email', max: 150, message: 'Nhập email đăng ký hợp lệ.' }]}>
-          <Input autoComplete="email" />
-        </Form.Item>
-      </>}
+      {step === 'forgot' && <Form.Item name="email" label="Email đăng ký" initialValue={recoveryEmail}
+        rules={[{ required: true, type: 'email', max: 150, transform: (value: string | undefined) => value?.trim(), message: 'Nhập email đăng ký hợp lệ.' }]}>
+        <Input autoComplete="email" inputMode="email" />
+      </Form.Item>}
       {step === 'change' && <Form.Item name="currentPassword" label="Mật khẩu hiện tại" rules={[{ required: true, max: 128 }]}>
         <Input.Password autoComplete="current-password" />
       </Form.Item>}

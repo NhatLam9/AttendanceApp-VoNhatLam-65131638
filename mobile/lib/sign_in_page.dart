@@ -100,7 +100,7 @@ class _SignInPageState extends State<SignInPage> {
       MaterialPageRoute(
         builder: (_) => PasswordPage(
           session: widget.session,
-          username: _username.text.trim(),
+          email: _username.text.contains('@') ? _username.text.trim() : '',
         ),
       ),
     );
@@ -201,10 +201,10 @@ class _SignInPageState extends State<SignInPage> {
                         enabled: !_busy,
                         autofillHints: const [AutofillHints.username],
                         textInputAction: TextInputAction.next,
-                        maxLength: 50,
+                        maxLength: 150,
                         decoration: InputDecoration(
-                          labelText: 'Tên đăng nhập',
-                          hintText: 'Nhập tên đăng nhập',
+                          labelText: 'Tên đăng nhập hoặc email',
+                          hintText: 'Nhập tên đăng nhập hoặc email',
                           prefixIcon: const Icon(Icons.person_outline),
                           border: AuthAppearance.inputBorder,
                           enabledBorder: AuthAppearance.inputBorder,
@@ -213,7 +213,7 @@ class _SignInPageState extends State<SignInPage> {
                         ),
                         validator: (value) =>
                             value == null || value.trim().isEmpty
-                            ? 'Nhập tên đăng nhập.'
+                            ? 'Nhập tên đăng nhập hoặc email.'
                             : null,
                       ),
                       const SizedBox(height: 16),

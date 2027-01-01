@@ -12,12 +12,12 @@ class PasswordPage extends StatefulWidget {
     super.key,
     required this.session,
     this.change = false,
-    this.username = '',
+    this.email = '',
   });
 
   final AttendanceSession session;
   final bool change;
-  final String username;
+  final String email;
 
   @override
   State<PasswordPage> createState() => _PasswordPageState();
@@ -25,8 +25,7 @@ class PasswordPage extends StatefulWidget {
 
 class _PasswordPageState extends State<PasswordPage> {
   final _form = GlobalKey<FormState>();
-  late final _username = TextEditingController(text: widget.username);
-  final _email = TextEditingController();
+  late final _email = TextEditingController(text: widget.email);
   final _code = TextEditingController();
   final _current = TextEditingController();
   final _password = TextEditingController();
@@ -38,7 +37,6 @@ class _PasswordPageState extends State<PasswordPage> {
   @override
   void dispose() {
     for (final controller in [
-      _username,
       _email,
       _code,
       _current,
@@ -58,10 +56,7 @@ class _PasswordPageState extends State<PasswordPage> {
     });
     try {
       if (!widget.change && !_reset) {
-        await widget.session.requestPasswordReset(
-          _username.text.trim(),
-          _email.text.trim(),
-        );
+        await widget.session.requestPasswordReset(_email.text.trim());
         if (mounted) setState(() => _reset = true);
       } else {
         final emailQueued = widget.change
@@ -71,7 +66,7 @@ class _PasswordPageState extends State<PasswordPage> {
                 _confirmation.text,
               )
             : await widget.session.resetPassword(
-                _username.text.trim(),
+                _email.text.trim(),
                 _code.text.trim(),
                 _password.text,
                 _confirmation.text,
@@ -134,10 +129,10 @@ class _PasswordPageState extends State<PasswordPage> {
     final askForCode = !widget.change && !_reset;
     final theme = Theme.of(context);
     final instructions = askForCode
-        ? 'Nhập tên đăng nhập và email đã đăng ký để nhận mã đặt lại.'
+        ? 'Nhập email đã đăng ký để nhận mã đặt lại.'
         : widget.change
         ? null
-        : 'Nếu thông tin khớp với hồ sơ, mã sẽ được gửi đến email đã đăng ký. Mã có hiệu lực 15 phút.';
+        : 'Nếu email khớp với hồ sơ, bạn sẽ nhận được mã đặt lại. Mã có hiệu lực 15 phút.';
     return PopScope(
       canPop: !_busy,
       child: Scaffold(
@@ -195,19 +190,11 @@ class _PasswordPageState extends State<PasswordPage> {
                         const SizedBox(height: 4),
                         if (askForCode) ...[
                           _field(
-                            'Tên đăng nhập',
-                            _username,
-                            (value) => value.trim().isEmpty
-                                ? 'Nhập tên đăng nhập.'
-                                : null,
-                            maxLength: 50,
-                            autofill: AutofillHints.username,
-                            icon: Icons.person_outline,
-                          ),
-                          _field(
                             'Email đăng ký',
                             _email,
-                            (value) => value.trim().contains('@')
+                            (value) =>
+                                RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+                                    .hasMatch(value.trim())
                                 ? null
                                 : 'Nhập email đăng ký hợp lệ.',
                             maxLength: 150,

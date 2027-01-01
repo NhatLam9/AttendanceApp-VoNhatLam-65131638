@@ -171,3 +171,37 @@ public class AttendanceInputValidationTests
         Assert.Empty(Validate(input));
     }
 }
+
+public class PasswordRecoveryValidationTests
+{
+    [Theory]
+    [InlineData("employee@example.test", true)]
+    [InlineData("not-an-email", false)]
+    [InlineData("", false)]
+    public void ForgotAcceptsARegisteredEmailWithoutUsername(string email, bool expected)
+    {
+        var request = new ForgotPasswordInput { Email = email };
+        Assert.Equal(expected, Validator.TryValidateObject(
+            request, new ValidationContext(request), [], validateAllProperties: true));
+    }
+
+    [Theory]
+    [InlineData("employee@example.test", null, true)]
+    [InlineData(null, "nv01", true)]
+    [InlineData(null, null, false)]
+    [InlineData("not-an-email", null, false)]
+    public void ResetAcceptsAnEmailOrLegacyUsername(string? email, string? username, bool expected)
+    {
+        var request = new ResetPasswordInput
+        {
+            Email = email,
+            Username = username,
+            Code = "012345",
+            NewPassword = "NewPassword12!",
+            ConfirmPassword = "NewPassword12!"
+        };
+
+        Assert.Equal(expected, Validator.TryValidateObject(
+            request, new ValidationContext(request), [], validateAllProperties: true));
+    }
+}

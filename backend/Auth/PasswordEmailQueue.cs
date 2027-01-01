@@ -8,7 +8,7 @@ using MimeKit;
 namespace AttendanceApp.Auth;
 
 internal abstract record PasswordEmailJob;
-internal sealed record RecoveryEmailJob(string Username, string Email) : PasswordEmailJob;
+internal sealed record RecoveryEmailJob(string Email, string? Username) : PasswordEmailJob;
 internal sealed record ChangedPasswordEmailJob(string Username, string? Email) : PasswordEmailJob;
 
 public sealed class PasswordEmailQueue
@@ -86,23 +86,30 @@ internal sealed class PasswordEmailWorker(
         var token = PasswordRecoveryToken.Create();
         var hash = PasswordRecoveryToken.Hash(token);
 
-        var recipients = await db.Database.SqlQuery<string>($"""
+        var recipients = await db.Database.SqlQuery<RecoveryRecipient>($"""
             UPDATE e
             SET password_reset_hash = {hash}, password_reset_expires_date = DATEADD(minute, 15, SYSUTCDATETIME()),
                 updated_date = SYSUTCDATETIME(), updated_user = 0
-            OUTPUT INSERTED.email AS [Value]
+            OUTPUT INSERTED.id AS Id, INSERTED.username AS Username, INSERTED.email AS Email
             FROM dbo.employees AS e
             JOIN dbo.roles AS r ON r.id = e.role_id AND r.deleted = 0
-            WHERE e.username = {job.Username} AND e.email = {job.Email} AND e.deleted = 0 AND e.is_locked = 0
+            WHERE e.email COLLATE Latin1_General_100_CI_AS = {job.Email}
+              AND e.deleted = 0 AND e.is_locked = 0
+              AND ({job.Username} IS NULL OR e.username = {job.Username})
+              AND NOT EXISTS (
+                  SELECT 1 FROM dbo.employees AS duplicate
+                  WHERE duplicate.deleted = 0 AND duplicate.id <> e.id
+                    AND duplicate.email COLLATE Latin1_General_100_CI_AS = {job.Email}
+              )
               AND (e.password_reset_expires_date IS NULL
                 OR e.password_reset_expires_date <= DATEADD(minute, 14, SYSUTCDATETIME()))
             """).ToListAsync(ct);
 
         var recipient = recipients.SingleOrDefault();
-        if (recipient is null || !PasswordEmailSender.ValidAddress(recipient)) return;
+        if (recipient is null || !PasswordEmailSender.ValidAddress(recipient.Email)) return;
         try
         {
-            await email.SendAsync(recipient, "Mã đặt lại mật khẩu Chấm công",
+            await email.SendAsync(recipient.Email, "Mã đặt lại mật khẩu Chấm công",
                 $"Mã đặt lại mật khẩu:\n\n{token}\n\nMã có hiệu lực 15 phút và chỉ dùng một lần. " +
                 "Nếu bạn không yêu cầu, hãy bỏ qua email này.", ct);
         }
@@ -112,7 +119,7 @@ internal sealed class PasswordEmailWorker(
                 UPDATE dbo.employees
                 SET password_reset_hash = NULL, password_reset_expires_date = NULL,
                     updated_date = SYSUTCDATETIME(), updated_user = 0
-                WHERE username = {job.Username} AND password_reset_hash = {hash}
+                WHERE id = {recipient.Id} AND password_reset_hash = {hash}
                 """, ct);
             throw;
         }
@@ -123,7 +130,7 @@ internal sealed class PasswordEmailWorker(
             await TrySendNotice(
                 adminAddress,
                 "Yêu cầu đặt lại mật khẩu tài khoản Chấm công",
-                $"Tài khoản {job.Username} đã gửi yêu cầu đặt lại mật khẩu. " +
+                $"Tài khoản {recipient.Username} đã gửi yêu cầu đặt lại mật khẩu. " +
                 "Mã đặt lại đã được gửi đến email đăng ký của tài khoản. " +
                 "Mật khẩu sẽ chỉ thay đổi khi người dùng hoàn tất đặt lại.",
                 ct);
@@ -154,4 +161,6 @@ internal sealed class PasswordEmailWorker(
             logger.LogWarning("Password notice delivery failed ({ErrorType}).", error.GetType().Name);
         }
     }
+
+    private sealed record RecoveryRecipient(long Id, string Username, string Email);
 }

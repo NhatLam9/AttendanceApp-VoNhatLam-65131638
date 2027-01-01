@@ -188,7 +188,7 @@ export default function App() {
       }
       switch (loginError?.status) {
         case 401:
-          setError('Tên đăng nhập hoặc mật khẩu không đúng.')
+          setError('Thông tin đăng nhập hoặc mật khẩu không đúng.')
           break
         case 423:
           setError('Tài khoản đang bị khóa. Vui lòng liên hệ quản trị viên.')
@@ -383,9 +383,9 @@ export default function App() {
                 </>
               ) : (
                 <Form<Credentials> layout="vertical" requiredMark={false} onFinish={handleLogin} disabled={busy}>
-                  <Form.Item label="Tên đăng nhập" name="username" rules={[
-                    { required: true, whitespace: true, message: 'Nhập tên đăng nhập.' },
-                    { max: 50, message: 'Tên đăng nhập tối đa 50 ký tự.' },
+                  <Form.Item label="Tên đăng nhập hoặc email" name="username" rules={[
+                    { required: true, whitespace: true, message: 'Nhập tên đăng nhập hoặc email.' },
+                    { max: 150, message: 'Thông tin đăng nhập tối đa 150 ký tự.' },
                   ]}>
                     <Input size="large" autoComplete="username" autoFocus />
                   </Form.Item>
