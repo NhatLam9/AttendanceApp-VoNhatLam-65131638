@@ -18,9 +18,16 @@ export default function EmployeeProfileModal({ accessToken, filters, employee, o
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const submitting = useRef(false)
+  const initialRoleId = employee?.roleId ?? filters.roles.find((role) => role.code === 'EMPLOYEE')?.id
+  const roleId = Form.useWatch('roleId', form) ?? initialRoleId
+  const requiredPosition = filters.roles.find((role) => role.id === roleId)?.requiredPosition
+  const fixedPosition = requiredPosition && filters.positions.find(
+    (position) => position.code.toUpperCase() === requiredPosition.code,
+  )
+  const missingPosition = Boolean(requiredPosition && !fixedPosition)
 
   async function submit(values: CreateEmployeeInput) {
-    if (submitting.current) return
+    if (submitting.current || missingPosition) return
 
     submitting.current = true
     setSaving(true)
@@ -31,7 +38,7 @@ export default function EmployeeProfileModal({ accessToken, filters, employee, o
         email: values.email?.trim() || undefined,
         phone: values.phone?.trim() || undefined,
         departmentId: values.departmentId,
-        positionId: values.positionId,
+        positionId: fixedPosition?.id ?? values.positionId,
         roleId: ownAccount && employee ? employee.roleId : values.roleId,
       }
       if (employee) {
@@ -55,7 +62,8 @@ export default function EmployeeProfileModal({ accessToken, filters, employee, o
 
   return (
     <Modal open title={employee ? 'Sửa hồ sơ nhân viên' : 'Thêm nhân viên'} okText="Lưu nhân viên" cancelText="Hủy"
-      confirmLoading={saving} closable={!saving} keyboard={!saving} cancelButtonProps={{ disabled: saving }}
+      confirmLoading={saving} okButtonProps={{ disabled: missingPosition }}
+      closable={!saving} keyboard={!saving} cancelButtonProps={{ disabled: saving }}
       onOk={() => form.submit()} onCancel={() => { if (!submitting.current) onCancel() }}>
       {error && <Alert className="portal-alert" type="error" showIcon role="alert" title={error} />}
       <Form form={form} layout="vertical" disabled={saving} onFinish={submit}
@@ -65,7 +73,7 @@ export default function EmployeeProfileModal({ accessToken, filters, employee, o
           positionId: employee.positionId ?? undefined,
           email: employee.email ?? undefined,
           phone: employee.phone ?? undefined,
-        } : { roleId: filters.roles.find((role) => role.code === 'EMPLOYEE')?.id }}>
+        } : { roleId: initialRoleId }}>
         <div className="employee-form-fields">
           <Form.Item name="employeeCode" label="Mã nhân viên">
             <Input readOnly placeholder="Tự sinh khi lưu" />
@@ -93,14 +101,22 @@ export default function EmployeeProfileModal({ accessToken, filters, employee, o
             <Select allowClear placeholder="Chọn phòng ban"
               options={filters.departments.map(({ id, name }) => ({ value: id, label: name }))} />
           </Form.Item>
-          <Form.Item name="positionId" label="Chức vụ">
-            <Select allowClear placeholder="Chọn chức vụ"
-              options={filters.positions.map(({ id, name }) => ({ value: id, label: name }))} />
-          </Form.Item>
           <Form.Item name="roleId" label="Vai trò" rules={[{ required: true, message: 'Chọn vai trò.' }]}>
             <Select placeholder="Chọn vai trò" disabled={ownAccount || saving}
+              onChange={() => { if (requiredPosition) form.setFieldValue('positionId', undefined) }}
               options={filters.roles.map(({ id, code, name }) => ({ value: id, label: roleDisplayName(code, name) }))} />
           </Form.Item>
+          {requiredPosition ? (
+            <Form.Item label="Chức vụ" validateStatus={missingPosition ? 'error' : undefined}
+              help={missingPosition ? `Danh mục thiếu chức vụ có mã ${requiredPosition.code}.` : 'Tự động gán theo vai trò.'}>
+              <Input aria-label="Chức vụ" value={requiredPosition.name} readOnly />
+            </Form.Item>
+          ) : (
+            <Form.Item name="positionId" label="Chức vụ">
+              <Select allowClear placeholder="Chọn chức vụ"
+                options={filters.positions.map(({ id, name }) => ({ value: id, label: name }))} />
+            </Form.Item>
+          )}
         </div>
       </Form>
     </Modal>

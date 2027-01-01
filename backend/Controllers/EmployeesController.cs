@@ -32,14 +32,16 @@ public sealed partial class EmployeesController(AttendanceDbContext db) : Contro
             ORDER BY role_name, id
             """).ToListAsync(ct);
 
-        var positions = await db.Database.SqlQueryRaw<EmployeeReferenceOption>("""
-            SELECT id AS Id, position_name AS Name
+        var positions = await db.Database.SqlQueryRaw<EmployeePositionOption>("""
+            SELECT id AS Id, position_code AS Code, position_name AS Name
             FROM dbo.positions
             WHERE deleted = 0
             ORDER BY position_name, id
             """).ToListAsync(ct);
 
-        return new EmployeeFilterOptions(departments, roles, positions);
+        var roleOptions = roles.Select(role => new EmployeeRoleOption(
+            role.Id, role.Code, role.Name, RequiredEmployeePosition.ForRole(role.Code))).ToArray();
+        return new EmployeeFilterOptions(departments, roleOptions, positions);
     }
 
     [HttpPost]
@@ -64,7 +66,7 @@ public sealed partial class EmployeesController(AttendanceDbContext db) : Contro
             return Forbid();
         }
 
-        var roleCode = await ValidateReferences(request, ct);
+        var (roleCode, positionId) = await ValidateReferences(request, ct);
         if (roleCode is null || !ModelState.IsValid)
         {
             return ValidationProblem(ModelState);
@@ -79,7 +81,7 @@ public sealed partial class EmployeesController(AttendanceDbContext db) : Contro
                      department_id, position_id, role_id, created_user, updated_user)
                 OUTPUT INSERTED.id AS [Value]
                 VALUES ({employeeCode}, {username}, {passwordHash}, {fullName}, {email}, {phone},
-                        {request.DepartmentId}, {request.PositionId}, {request.RoleId}, {actorId}, {actorId})
+                        {request.DepartmentId}, {positionId}, {request.RoleId}, {actorId}, {actorId})
                 """).ToListAsync(ct);
 
             var created = new EmployeeCreated(ids.Single(), employeeCode);
@@ -235,8 +237,10 @@ public sealed record EmployeeListPage(
     int Total);
 
 public sealed record EmployeeReferenceOption(long Id, string Name);
+public sealed record EmployeePositionOption(long Id, string Code, string Name);
+public sealed record EmployeeRoleOption(long Id, string Code, string Name, RequiredEmployeePosition? RequiredPosition);
 
 public sealed record EmployeeFilterOptions(
     IReadOnlyList<EmployeeReferenceOption> Departments,
-    IReadOnlyList<RoleSummary> Roles,
-    IReadOnlyList<EmployeeReferenceOption> Positions);
+    IReadOnlyList<EmployeeRoleOption> Roles,
+    IReadOnlyList<EmployeePositionOption> Positions);

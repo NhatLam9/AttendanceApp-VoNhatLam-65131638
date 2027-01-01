@@ -70,6 +70,8 @@ Chạy `database/14_web_permissions.sql` sau các bản cập nhật hiện có 
 
 Sau đăng nhập, mục **Tổng quan** hiển thị số liệu và thao tác nhanh theo quyền. Mặc định HR xem toàn bộ phòng ban, Quản lý xem phòng ban của mình. Admin vào **Phân quyền** để thêm vai trò và cấp quyền, sau đó vào **Nhân sự** để gán vai trò cho tài khoản. Admin hệ thống giữ quyền quản trị tài khoản và phân quyền. API kiểm tra quyền hiện hành theo phiên ở mỗi yêu cầu, Web tải lại danh sách quyền khi cửa sổ được lấy lại tiêu điểm hoặc phiên được làm mới.
 
+Khi thêm hoặc sửa hồ sơ nhân viên, vai trò **Quản lý phòng ban** tự gán chức vụ **Trưởng phòng** (mã chức vụ `MANAGER`), còn vai trò **Nhân viên** tự gán chức vụ **Nhân viên** (mã `STAFF`). Hai chức vụ này cần có trong danh mục. Hồ sơ cũ áp dụng quy tắc khi lưu lại.
+
 ### Mã đơn và luồng duyệt
 
 Dừng backend, sao lưu CSDL, rồi chạy `database/15_request_display_codes.sql` sau bản `14_web_permissions.sql`. Script đổi mã đơn hiện có sang mẫu `GT-yyMMdd-0001` (giải trình) hoặc `NP-yyMMdd-0001` (nghỉ phép). Ngày trong mã là ngày tạo đơn theo giờ Việt Nam. Dãy số dùng chung, tăng liên tục và có thể có khoảng trống. Mã cũ vẫn tìm được trên lịch sử đơn và Web Admin để đối chiếu PDF/QR từng phát hành. ID đơn và liên kết dữ liệu giữ nguyên.

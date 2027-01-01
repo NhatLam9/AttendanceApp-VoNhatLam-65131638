@@ -25,7 +25,7 @@ public sealed partial class EmployeesController
                 return AccountConflict("Bạn không thể thay đổi vai trò của chính mình.");
             }
 
-            await ValidateReferences(request, ct);
+            var (_, positionId) = await ValidateReferences(request, ct);
             if (!ModelState.IsValid)
             {
                 return ValidationProblem(ModelState);
@@ -38,7 +38,7 @@ public sealed partial class EmployeesController
             await db.Database.ExecuteSqlAsync($"""
                 UPDATE dbo.employees
                 SET full_name = {fullName}, email = {email}, phone = {phone},
-                    department_id = {request.DepartmentId}, position_id = {request.PositionId},
+                    department_id = {request.DepartmentId}, position_id = {positionId},
                     role_id = {request.RoleId},
                     password_reset_hash = CASE WHEN ISNULL(email, N'') <> ISNULL({email}, N'') THEN NULL ELSE password_reset_hash END,
                     password_reset_expires_date = CASE WHEN ISNULL(email, N'') <> ISNULL({email}, N'') THEN NULL ELSE password_reset_expires_date END,
@@ -179,7 +179,8 @@ public sealed partial class EmployeesController
               AND r.role_code = N'ADMIN' AND r.deleted = 0
             """).AnyAsync(ct);
 
-    private async Task<string?> ValidateReferences(EmployeeProfileRequest request, CancellationToken ct)
+    private async Task<(string? RoleCode, long? PositionId)> ValidateReferences(
+        EmployeeProfileRequest request, CancellationToken ct)
     {
         var roleCode = await db.Database.SqlQuery<string>($"""
             SELECT role_code AS [Value] FROM dbo.roles WHERE id = {request.RoleId} AND deleted = 0
@@ -197,15 +198,33 @@ public sealed partial class EmployeesController
             ModelState.AddModelError(nameof(request.DepartmentId), "Phòng ban không còn hiệu lực.");
         }
 
-        if (request.PositionId is long positionId &&
+        var positionId = request.PositionId;
+        if (RequiredEmployeePosition.ForRole(roleCode) is { } required)
+        {
+            var requiredId = await db.Database.SqlQuery<long?>($"""
+                SELECT id AS [Value] FROM dbo.positions WHERE position_code = {required.Code} AND deleted = 0
+                """).SingleOrDefaultAsync(ct);
+            if (requiredId is null)
+            {
+                ModelState.AddModelError(nameof(request.PositionId),
+                    $"Danh mục thiếu chức vụ {required.Name} (mã {required.Code}).");
+            }
+            else if (positionId is not null && positionId != requiredId)
+            {
+                ModelState.AddModelError(nameof(request.PositionId),
+                    $"Vai trò đã chọn yêu cầu chức vụ {required.Name}.");
+            }
+            positionId = requiredId;
+        }
+        else if (positionId is long selectedId &&
             !await db.Database.SqlQuery<long>($"""
-                SELECT id AS [Value] FROM dbo.positions WHERE id = {positionId} AND deleted = 0
+                SELECT id AS [Value] FROM dbo.positions WHERE id = {selectedId} AND deleted = 0
                 """).AnyAsync(ct))
         {
             ModelState.AddModelError(nameof(request.PositionId), "Chức vụ không còn hiệu lực.");
         }
 
-        return roleCode;
+        return (roleCode, positionId);
     }
 
     private Task<int> RevokeSessions(long id, long actorId, CancellationToken ct) =>

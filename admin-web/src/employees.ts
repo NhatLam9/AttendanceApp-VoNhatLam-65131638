@@ -41,8 +41,8 @@ export type EmployeePage = {
 
 export type EmployeeFilters = {
   departments: { id: number; name: string }[]
-  roles: { id: number; code: string; name: string }[]
-  positions: { id: number; name: string }[]
+  roles: { id: number; code: string; name: string; requiredPosition: { code: string; name: string } | null }[]
+  positions: { id: number; code: string; name: string }[]
 }
 
 export type EmployeeProfileInput = {

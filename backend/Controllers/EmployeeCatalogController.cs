@@ -94,6 +94,13 @@ public abstract class EmployeeCatalogController(AttendanceDbContext db, Employee
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            if (await FindRequiredPosition(id, ct) is { } required &&
+                !string.Equals(required.Code, input.Code.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return Problem(statusCode: StatusCodes.Status409Conflict,
+                    detail: $"Không thể đổi mã chức vụ {required.Name} vì mã này được gắn với vai trò mặc định.");
+            }
+
             var before = await db.AuditSnapshotAsync(storage.AuditTable, id, ct);
             var changed = await db.Database.ExecuteSqlRawAsync(storage.UpdateSql, WriteParameters(input, actor, id), ct);
             if (changed == 0) return NotFound();
@@ -120,6 +127,12 @@ public abstract class EmployeeCatalogController(AttendanceDbContext db, Employee
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            if (await FindRequiredPosition(id, ct) is { } required)
+            {
+                return Problem(statusCode: StatusCodes.Status409Conflict,
+                    detail: $"Không thể xóa chức vụ {required.Name} vì chức vụ này được gắn với vai trò mặc định.");
+            }
+
             var before = await db.AuditSnapshotAsync(storage.AuditTable, id, ct);
             var changed = await db.Database.ExecuteSqlRawAsync(storage.RemoveSql, new object[] { actor, id }, ct);
 
@@ -156,7 +169,23 @@ public abstract class EmployeeCatalogController(AttendanceDbContext db, Employee
         {
             ModelState.AddModelError(nameof(input.DeductLeave), "Chọn có trừ quỹ phép hay không.");
         }
+        if (storage.AuditTable == AuditedTable.Positions &&
+            RequiredEmployeePosition.ForCode(input.Code.Trim()) is { } required &&
+            !string.Equals(input.Name.Trim(), required.Name, StringComparison.Ordinal))
+        {
+            ModelState.AddModelError(nameof(input.Name), $"Mã {required.Code} yêu cầu tên chức vụ {required.Name}.");
+        }
         return ModelState.IsValid;
+    }
+
+    private async Task<RequiredEmployeePosition?> FindRequiredPosition(long id, CancellationToken ct)
+    {
+        if (storage.AuditTable != AuditedTable.Positions) return null;
+
+        var code = await db.Database.SqlQuery<string>($"""
+            SELECT position_code AS [Value] FROM dbo.positions WHERE id = {id} AND deleted = 0
+            """).SingleOrDefaultAsync(ct);
+        return RequiredEmployeePosition.ForCode(code);
     }
 
     private List<object> WriteParameters(EmployeeCatalogInput input, long actor, long? id = null)
